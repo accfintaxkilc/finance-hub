@@ -623,7 +623,9 @@ service cloud.firestore {
     match /appSettings/{settingId} {
       allow get: if isActiveUser() && isValidId(settingId) && settingId in ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'];
       allow list: if isActiveUser() && resource.data.settingId in ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'];
-      allow create, update: if (isAdmin() || (settingId == 'branchBep' && isKeuangan() && myProfile().cabang == 'Semua Cabang'))
+      allow create, update: if (isAdmin()
+          || (settingId == 'branchBep' && isKeuangan() && myProfile().cabang == 'Semua Cabang')
+          || (settingId == 'staffAvailability' && isKeuangan() && isManajemen()))
         && isValidId(settingId)
         && isValidAppSetting(incoming())
         && incoming().settingId == settingId

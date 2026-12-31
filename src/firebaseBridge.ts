@@ -1034,7 +1034,8 @@ async function saveSetting(settingId: string, payload: unknown[]): Promise<void>
   if (!uid || !currentProfile) return;
   if (!['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'].includes(settingId)) return;
   const canSaveBranchBep = settingId === 'branchBep' && currentProfile.divisi === 'Keuangan' && currentProfile.cabang === 'Semua Cabang';
-  if (currentProfile.roleFinal !== 'Administrator' && !canSaveBranchBep) return;
+  const canSaveStaffAvailability = settingId === 'staffAvailability' && currentProfile.divisi === 'Keuangan' && currentProfile.roleFinal === 'Manajemen';
+  if (currentProfile.roleFinal !== 'Administrator' && !canSaveBranchBep && !canSaveStaffAvailability) return;
   const path = `appSettings/${settingId}`;
   try {
     await setDoc(doc(db, 'appSettings', settingId), {

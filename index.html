@@ -118,9 +118,46 @@
       transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
     }
 
-    /* Uniform header surface */
+    /* Modern 2027 Frosted Executive Header & Menu Bar */
     #mainApp > header {
-      box-shadow: 0 1px 0 rgba(136, 19, 55, 0.06), 0 4px 12px rgba(45, 38, 40, 0.025);
+      background: rgba(253, 251, 252, 0.88);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      backdrop-filter: blur(18px) saturate(160%);
+      box-shadow: 0 1px 0 rgba(136, 19, 55, 0.08), 0 10px 28px -18px rgba(45, 38, 40, 0.14);
+    }
+
+    .nav-menubar-2027 {
+      scrollbar-width: none;
+    }
+    .nav-menubar-2027::-webkit-scrollbar {
+      display: none;
+    }
+    .main-tab-btn:not(.hidden) {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+    }
+    .main-tab-btn {
+      position: relative;
+      padding: 0.45rem 0.9rem;
+      border-radius: 0.625rem;
+      font-size: 12px;
+      line-height: 1.25;
+      letter-spacing: -0.005em;
+      white-space: nowrap;
+      flex-shrink: 0;
+      color: #64748B;
+      font-weight: 600;
+      transition: color 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .main-tab-btn:hover {
+      color: #881337;
+      background-color: rgba(136, 19, 55, 0.055);
+    }
+    .main-tab-btn.is-active {
+      color: #881337;
+      font-weight: 700;
+      background-color: rgba(136, 19, 55, 0.085);
     }
 
     @keyframes fadeSlideUp {
@@ -145,15 +182,49 @@
       background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
     }
 
-    @keyframes marqueeScroll {
-      0% { transform: translateX(100%); }
-      100% { transform: translateX(-100%); }
+    /* Seamless 2027 Continuous Broadcast Ticker (tanpa jeda kosong panjang, ritme jeda 3 kata) */
+    @keyframes marqueeSeamless {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
     }
-    .marquee-wrap { contain: layout style; }
+    .broadcast-bar-2027 {
+      background: linear-gradient(90deg, rgba(250, 242, 244, 0.88) 0%, rgba(255, 255, 255, 0.82) 50%, rgba(250, 242, 244, 0.88) 100%);
+      border-top: 1px solid rgba(229, 198, 204, 0.55);
+      border-bottom: 1px solid rgba(229, 198, 204, 0.55);
+    }
+    .marquee-wrap {
+      contain: layout style;
+      overflow: hidden;
+      position: relative;
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 22px), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 22px), transparent 100%);
+    }
     .marquee-track {
-      display: inline-block;
+      display: flex;
+      align-items: center;
+      width: max-content;
+      will-change: transform;
+      animation: marqueeSeamless var(--marquee-duration, 36s) linear infinite;
+    }
+    .marquee-group {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .marquee-item {
+      display: inline-flex;
+      align-items: center;
       white-space: nowrap;
-      animation: marqueeScroll 28s linear infinite;
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.005em;
+      color: #3F3336;
+    }
+    .marquee-gap {
+      display: inline-block;
+      width: 7.2rem; /* Jeda proporsional setara ±3 kata antar teks */
+      flex-shrink: 0;
+      user-select: none;
     }
     .marquee-wrap:hover .marquee-track { animation-play-state: paused; }
 
@@ -203,28 +274,12 @@
 <body class="antialiased selection:bg-brand-600 selection:text-white">
 
   <!-- TOAST CONTAINER -->
-  <div id="toastContainer" class="fixed top-12 right-5 z-[100] flex flex-col gap-2 max-w-xs w-full pointer-events-none no-print"></div>
-
-  <!-- RUNNING TEXT BROADCAST GLOBAL (BAGIAN ATAS WEBSITE) -->
-  <div class="sticky top-0 z-50 bg-gradient-to-r from-brand-100 via-brand-50 to-brand-100 border-b border-brand-200 text-brand-700 text-[11px] py-1 px-4 no-print">
-    <div class="max-w-7xl mx-auto flex items-center gap-2.5">
-      <span title="Broadcast" aria-label="Broadcast" class="w-5 h-5 rounded-full bg-brand-600 text-white shrink-0 shadow-xs inline-flex items-center justify-center">
-        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/>
-        </svg>
-      </span>
-      <div class="marquee-wrap overflow-hidden flex-1 relative">
-        <div id="globalMarqueeText" class="marquee-track font-medium text-slate-700">
-          Pengingat: Batas akhir cut-off akrual bulanan &amp; setor Berita Acara (SIM-BAER) maksimal H+1 hari kerja.
-        </div>
-      </div>
-    </div>
-  </div>
+  <div id="toastContainer" class="fixed top-16 right-5 z-[100] flex flex-col gap-2 max-w-xs w-full pointer-events-none no-print"></div>
 
   <!-- ===================================================================== -->
   <!-- BAGIAN 1: HALAMAN AWAL — RINGKAS & MINIMALIS (KIRI: INFO | KANAN: LOGIN) -->
   <!-- ===================================================================== -->
-  <div id="authScreen" class="min-h-[calc(100vh-32px)] bg-soft-elegant flex items-center justify-center p-4 sm:p-8">
+  <div id="authScreen" class="min-h-screen bg-soft-elegant flex items-center justify-center p-4 sm:p-8">
     <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-center animate-fade-up">
 
       <!-- PANEL KIRI: INFORMASI RINGKAS & MINIMALIS -->
@@ -421,19 +476,20 @@
   <!-- ===================================================================== -->
   <div id="mainApp" class="hidden min-h-screen flex flex-col bg-surface-base">
 
-    <!-- Header / Navbar -->
-    <header class="sticky top-[29px] z-40 bg-surface-card border-b border-brand-200/80 no-print">
+    <!-- Header / Navbar (2027 Frosted Executive Bar + Broadcast Vertikal di Bawah Logo + Menu Bar) -->
+    <header class="sticky top-0 z-40 border-b border-brand-200/75 no-print">
+      <!-- Baris 1: Brand Logo & Kontrol Utilitas -->
       <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-3 min-w-0">
           <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-kilc-logo="1" alt="Logo Language Center" class="h-8 w-auto object-contain shrink-0" />
-          <div>
-            <h1 class="font-display font-extrabold text-sm text-slate-800 tracking-tight leading-none">KILC FINANCE HUB</h1>
-            <p class="text-[10px] text-slate-500 mt-0.5 hidden sm:block">Portal Terpadu Akuntansi, Keuangan &amp; Pajak</p>
+          <div class="min-w-0">
+            <h1 class="font-display font-extrabold text-[13.5px] text-slate-900 tracking-tight leading-none whitespace-nowrap">KILC FINANCE HUB</h1>
+            <p class="text-[10.5px] text-slate-500 mt-0.5 hidden sm:block truncate">Portal Terpadu Akuntansi, Keuangan &amp; Pajak</p>
           </div>
         </div>
 
-        <div class="flex items-center gap-2 sm:gap-2.5">
-          <button id="btnSopDrawer" type="button" disabled aria-disabled="true" title="SOP sementara dinonaktifkan" class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-400 text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed opacity-60">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button id="btnSopDrawer" type="button" disabled aria-disabled="true" title="SOP sementara dinonaktifkan" class="px-2.5 py-1.5 rounded-lg border border-slate-200/80 bg-slate-100/80 text-slate-400 text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed opacity-60 whitespace-nowrap shrink-0">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
             <span class="hidden sm:inline">SOP</span>
           </button>
@@ -446,12 +502,12 @@
               onclick="toggleActivityNotifPopover(event)"
               title="Notifikasi Aktivitas (Real-Time)"
               aria-label="Notifikasi Aktivitas"
-              class="relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-brand-200 hover:bg-brand-50 text-brand-700 bg-white text-xs font-semibold flex items-center gap-1.5 transition active:scale-95"
+              class="relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-brand-200/75 hover:border-brand-300 hover:bg-brand-50/80 text-slate-700 hover:text-brand-700 bg-white/90 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95"
             >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
               </svg>
-              <span id="activityNotifBadge" class="hidden px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold tabular-nums leading-tight">0</span>
+              <span id="activityNotifBadge" class="hidden px-1.5 py-0.2 rounded-md bg-rose-600 text-white text-[10px] font-bold tabular-nums leading-tight">0</span>
             </button>
 
             <div id="activityNotifPopover" class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-surface-card border border-brand-200 rounded-2xl shadow-xl shadow-brand-200/40 z-50 overflow-hidden animate-fade-up">
@@ -482,12 +538,12 @@
               onclick="toggleStaffNotifPin(event)"
               title="Ketersediaan Staf Keuangan (Real-Time)"
               aria-label="Ketersediaan Staf Keuangan"
-              class="relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border border-brand-200 hover:bg-brand-50 text-brand-700 bg-white text-xs font-semibold flex items-center gap-1.5 transition active:scale-95"
+              class="relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-brand-200/75 hover:border-brand-300 hover:bg-brand-50/80 text-slate-700 hover:text-brand-700 bg-white/90 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95"
             >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
               </svg>
-              <span id="staffAvailCountBadge" class="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold tabular-nums leading-tight">0</span>
+              <span id="staffAvailCountBadge" class="text-[11px] font-bold text-emerald-700 tabular-nums leading-tight">0</span>
             </button>
 
             <!-- PANEL NOTIFIKASI KETERSEDIAAN STAF REAL-TIME -->
@@ -497,7 +553,7 @@
                   <h3 class="font-display font-bold text-xs text-slate-800">Ketersediaan Staf Keuangan</h3>
                   <p id="staffNotifClock" class="text-[10px] text-slate-500 tabular-nums mt-0.5">Real-Time • Pukul --:-- WIB</p>
                 </div>
-                <span class="px-2 py-0.5 rounded-full bg-brand-100 text-brand-700 text-[10px] font-bold shrink-0">Live</span>
+                <span class="text-[10px] font-bold text-brand-700 shrink-0">Live</span>
               </div>
 
               <!-- Ringkasan 5 Kriteria -->
@@ -513,52 +569,69 @@
             </div>
           </div>
 
-          <div class="h-5 w-px bg-brand-200 hidden sm:block"></div>
+          <div class="h-5 w-px bg-brand-200/80 mx-0.5 hidden sm:block"></div>
 
-          <div class="text-right hidden md:block">
-            <div id="navUserName" class="text-xs font-bold text-slate-800 leading-tight">-</div>
-            <div class="flex items-center justify-end gap-1 mt-0.5">
-              <span id="cloudSyncBadge" class="hidden text-[9px] font-bold px-1.5 py-0.2 bg-[#EDF1EE] text-[#3F5246] border border-[#CBD5CE] rounded">Cloud Live</span>
-              <span id="navUserDivisi" class="text-[10px] font-bold px-1.5 py-0.2 bg-brand-100 text-brand-700 rounded">-</span>
-              <span id="navUserRole" class="text-[10px] font-medium text-slate-500">-</span>
+          <div class="text-right hidden md:block leading-tight">
+            <div id="navUserName" class="text-xs font-bold text-slate-900 truncate max-w-[160px]">-</div>
+            <div class="flex items-center justify-end gap-1.5 mt-0.5 text-[10px] text-slate-500">
+              <span id="cloudSyncBadge" class="hidden font-semibold text-emerald-700">Cloud</span>
+              <span id="navUserDivisi" class="font-semibold text-brand-700">-</span>
+              <span class="text-slate-300" aria-hidden="true">·</span>
+              <span id="navUserRole" class="font-medium text-slate-500">-</span>
             </div>
           </div>
 
-          <button onclick="openProfileModal()" title="Profil Saya" aria-label="Profil Saya" class="p-1.5 rounded-xl border border-brand-200 hover:bg-brand-50 text-slate-600 hover:text-brand-700 transition active:scale-95">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          <button onclick="openProfileModal()" title="Profil Saya" aria-label="Profil Saya" class="p-1.5 rounded-lg border border-brand-200/75 hover:border-brand-300 hover:bg-brand-50/80 bg-white/90 text-slate-600 hover:text-brand-700 transition active:scale-95">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
           </button>
 
-          <button onclick="handleLogout()" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition active:scale-95">
+          <button onclick="handleLogout()" class="px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-2xs transition active:scale-95 whitespace-nowrap shrink-0">
             Keluar
           </button>
         </div>
       </div>
 
-      <!-- Navigation Tabs (Representatif Satu Kata) -->
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-brand-100">
-        <button onclick="switchMainTab('launcher')" id="mainTab-launcher" class="main-tab-btn px-3.5 py-2.5 text-xs font-bold border-b-2 border-brand-600 text-brand-700 whitespace-nowrap transition">
+      <!-- Baris 2: Broadcast Bar Modern 2027 (Vertikal Tepat di Bawah Logo — Hanya Tampil Setelah Login) -->
+      <div class="broadcast-bar-2027">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-8 flex items-center gap-3">
+          <div class="flex items-center gap-1.5 text-brand-700 shrink-0 select-none" title="Siaran Informasi">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/>
+            </svg>
+            <span class="text-[10.5px] font-bold tracking-tight">Info</span>
+          </div>
+          <span class="h-3.5 w-px bg-brand-200/90 shrink-0" aria-hidden="true"></span>
+          <div class="marquee-wrap flex-1 min-w-0">
+            <div id="globalMarqueeText" class="marquee-track"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Baris 3: Navigation Menu Bar (Estetik 2027 — Bersih, Satu Baris, Presisi) -->
+      <nav aria-label="Menu Utama" class="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center gap-1 overflow-x-auto nav-menubar-2027">
+        <button onclick="switchMainTab('launcher')" id="mainTab-launcher" class="main-tab-btn is-active">
           Utama
         </button>
-        <button onclick="switchMainTab('finance')" id="mainTab-finance" class="main-tab-btn px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-brand-700 whitespace-nowrap transition">
+        <button onclick="switchMainTab('finance')" id="mainTab-finance" class="main-tab-btn">
           Keuangan
         </button>
-        <button onclick="switchMainTab('budget')" id="mainTab-budget" class="main-tab-btn px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-brand-700 whitespace-nowrap transition">
+        <button onclick="switchMainTab('budget')" id="mainTab-budget" class="main-tab-btn">
           Anggaran
         </button>
-        <button onclick="switchMainTab('rombongan')" id="mainTab-rombongan" class="main-tab-btn px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-brand-700 whitespace-nowrap transition">
+        <button onclick="switchMainTab('rombongan')" id="mainTab-rombongan" class="main-tab-btn">
           Rombongan
         </button>
-        <button onclick="switchMainTab('tax')" id="mainTab-tax" class="main-tab-btn px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-brand-700 whitespace-nowrap transition">
+        <button onclick="switchMainTab('tax')" id="mainTab-tax" class="main-tab-btn">
           Kalkulasi
         </button>
-        <button onclick="switchMainTab('compliance')" id="mainTab-compliance" class="main-tab-btn hidden px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-brand-700 whitespace-nowrap transition">
+        <button onclick="switchMainTab('compliance')" id="mainTab-compliance" class="main-tab-btn hidden">
           Kepatuhan
         </button>
-        <button onclick="switchMainTab('admin')" id="mainTab-admin" class="main-tab-btn hidden px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-brand-700 whitespace-nowrap transition items-center gap-1.5">
+        <button onclick="switchMainTab('admin')" id="mainTab-admin" class="main-tab-btn hidden">
           <span>Admin</span>
-          <span id="pendingBadge" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-brand-600 text-white rounded-full">0</span>
+          <span id="pendingBadge" class="hidden px-1.5 py-0.5 text-[10px] font-bold bg-brand-600 text-white rounded-md tabular-nums">0</span>
         </button>
-      </div>
+      </nav>
     </header>
 
     <!-- KONTEN UTAMA -->
@@ -1853,7 +1926,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 class="font-display text-xl font-extrabold text-slate-800">Panel Administrator</h2>
-            <p class="text-xs text-slate-500">Kelola akun, ketersediaan staf, peluncur aplikasi, broadcast, audit log, serta database &amp; backup.</p>
+            <p id="adminPanelSubtitle" class="text-xs text-slate-500">Kelola akun, ketersediaan staf, peluncur aplikasi, broadcast, audit log, serta database &amp; backup.</p>
           </div>
           <div class="flex flex-wrap items-center gap-1 bg-brand-100/70 p-1 rounded-xl border border-brand-200/70">
             <button onclick="switchAdminSubTab('users')" id="admBtn-users" class="adm-sub-btn px-3 py-1.5 text-xs font-bold bg-white text-brand-700 rounded-lg shadow-2xs transition whitespace-nowrap shrink-0">Akun &amp; Approval</button>
@@ -4053,15 +4126,32 @@
       return `Tahunan ${year} (Jan–Des)`;
     }
 
+    function getActiveCalendarYear() {
+      return Math.max(new Date().getFullYear(), DEFAULT_YEAR);
+    }
+
     function getAvailableYears(includeExtra = false) {
-      const set = new Set([DEFAULT_YEAR]);
-      (state.financeData || []).forEach(r => { if (r.Tahun) set.add(Number(r.Tahun)); });
-      (state.budgetData || []).forEach(b => { if (b.Tahun) set.add(Number(b.Tahun)); });
-      if (includeExtra) {
-        set.add(DEFAULT_YEAR - 1);
-        set.add(DEFAULT_YEAR + 1);
+      const activeYear = getActiveCalendarYear();
+      const openUntilYear = activeYear + 1;
+      const recordYears = [];
+      const collectYear = (val) => {
+        const n = Number(val);
+        if (Number.isInteger(n) && n >= 2020 && n <= 2100) recordYears.push(n);
+      };
+      (state.financeData || []).forEach(r => collectYear(r.Tahun));
+      (state.budgetData || []).forEach(b => collectYear(b.Tahun));
+      (state.proposals || []).forEach(p => collectYear(p.Tahun));
+      (state.settlements || []).forEach(s => collectYear(s.Tahun));
+      (state.rombonganRabs || []).forEach(r => collectYear(r.Tahun));
+      (state.rombonganLpjs || []).forEach(l => collectYear(l.Tahun));
+
+      const minYear = recordYears.length ? Math.min(DEFAULT_YEAR, ...recordYears) : DEFAULT_YEAR;
+      const maxYear = Math.max(openUntilYear, ...(recordYears.length ? recordYears : [openUntilYear]));
+      const years = [];
+      for (let y = minYear; y <= maxYear; y++) {
+        years.push(y);
       }
-      return Array.from(set).filter(Boolean).sort((a, b) => a - b);
+      return years;
     }
 
     function normalizeFinanceRecords(list) {
@@ -4901,19 +4991,19 @@
       homeMonth: 11,
       homeQuarter: "Q4",
       homeSemester: "S2",
-      homeYear: DEFAULT_YEAR,
+      homeYear: getActiveCalendarYear(),
       finPeriodMode: "bulanan",
       finMonth: 11,
       finQuarter: "Q4",
       finSemester: "S2",
-      finYear: DEFAULT_YEAR,
+      finYear: getActiveCalendarYear(),
       finRecapTab: "bulanan",
       budgetSubTab: "laporan",
       bgtPeriodMode: "bulanan",
       bgtMonth: 11,
       bgtQuarter: "Q4",
       bgtSemester: "S2",
-      bgtYear: DEFAULT_YEAR,
+      bgtYear: getActiveCalendarYear(),
       bgtRecapTab: "bulanan",
       bgtEditMode: "single",
       rabCollapsed: new Set(),
@@ -5039,6 +5129,8 @@
     }
 
     function updateMarqueeUI() {
+      const trackEl = document.getElementById("globalMarqueeText");
+      if (!trackEl) return;
       const userDiv = state.user ? state.user.divisi : null;
       const visibleItems = state.broadcasts.filter(b => {
         if (!b.text || !b.text.trim()) return false;
@@ -5046,11 +5138,22 @@
         return (b.targetDivisions || []).includes(userDiv);
       });
 
-      const combined = visibleItems.length
-        ? visibleItems.map(b => `• ${b.text.trim()}`).join(" &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ")
-        : "Selamat datang di KILC Finance Hub — Portal Keuangan Terpadu.";
+      const texts = visibleItems.length
+        ? visibleItems.map(b => b.text.trim())
+        : ["Selamat datang di KILC Finance Hub — Portal Keuangan Terpadu."];
 
-      document.getElementById("globalMarqueeText").innerHTML = combined;
+      // Gandakan secukupnya agar 1 grup selalu memenuhi lebar layar (>= 220 karakter)
+      // sehingga animasi 0% -> -50% berjalan mulus tanpa jeda kosong panjang, dengan jeda ±3 kata antar teks.
+      const baseLen = texts.reduce((sum, t) => sum + t.length + 14, 0);
+      const repeatCount = Math.max(2, Math.ceil(220 / Math.max(baseLen, 20)));
+      const oneGroupHtml = Array.from({ length: repeatCount }, () =>
+        texts.map(t => `<span class="marquee-item">${escHtml(t)}</span><span class="marquee-gap" aria-hidden="true"></span>`).join("")
+      ).join("");
+
+      const groupTotalChars = baseLen * repeatCount;
+      const durationSec = Math.max(24, Math.round(groupTotalChars * 0.16));
+      trackEl.style.setProperty("--marquee-duration", `${durationSec}s`);
+      trackEl.innerHTML = `<div class="marquee-group">${oneGroupHtml}</div><div class="marquee-group" aria-hidden="true">${oneGroupHtml}</div>`;
     }
 
     function switchAuthTab(mode) {
@@ -5294,6 +5397,39 @@
       return false;
     }
 
+    function isFinanceManajemenUser(user = state.user) {
+      if (!user) return false;
+      const role = String(user.role || user.roleFinal || "").trim();
+      const div = String(user.divisi || "").trim();
+      return div === "Keuangan" && role === "Manajemen";
+    }
+
+    function canManageStaffAvailability(user = state.user) {
+      if (!user) return false;
+      const role = String(user.role || user.roleFinal || "").trim();
+      return role === "Administrator" || isFinanceManajemenUser(user);
+    }
+
+    function configureAdminSubTabsForUser(user = state.user) {
+      const isFullAdmin = String(user?.role || user?.roleFinal || "").trim() === "Administrator";
+      const staffOnlyAccess = !isFullAdmin && canManageStaffAvailability(user);
+      const adminOnlySubs = ["users", "apps", "broadcast", "audit", "database"];
+      adminOnlySubs.forEach(sub => {
+        const btn = document.getElementById(`admBtn-${sub}`);
+        if (btn) btn.classList.toggle("hidden", !isFullAdmin);
+      });
+      const staffBtn = document.getElementById("admBtn-staff");
+      if (staffBtn) staffBtn.classList.toggle("hidden", !(isFullAdmin || staffOnlyAccess));
+      const subtitle = document.getElementById("adminPanelSubtitle");
+      if (subtitle) {
+        subtitle.textContent = staffOnlyAccess
+          ? "Kelola jadwal dan status ketersediaan staf keuangan secara real-time."
+          : "Kelola akun, ketersediaan staf, peluncur aplikasi, broadcast, audit log, serta database & backup.";
+      }
+      const badge = document.getElementById("pendingBadge");
+      if (badge && !isFullAdmin) badge.classList.add("hidden");
+    }
+
     function getAllowedMainTabs() {
       const u = state.user;
       if (!u) return ["launcher"];
@@ -5303,7 +5439,7 @@
       if (u.role === "Administrator" || u.divisi === "Keuangan" || isHeadBranchUser()) {
         tabs.push("compliance");
       }
-      if (u.role === "Administrator") tabs.push("admin");
+      if (u.role === "Administrator" || canManageStaffAvailability(u)) tabs.push("admin");
       return tabs;
     }
 
@@ -5348,9 +5484,17 @@
       }
 
       const popoverManageBtn = document.getElementById("btnPopoverManageStaff");
+      configureAdminSubTabsForUser(u);
       if (u.role === "Administrator") {
         popoverManageBtn.classList.remove("hidden");
         renderAdminView();
+      } else if (canManageStaffAvailability(u)) {
+        popoverManageBtn.classList.remove("hidden");
+        renderAdminStaffCards();
+        if (!document.getElementById("stfSlotsContainer")?.children.length) {
+          resetStaffForm();
+        }
+        switchAdminSubTab("staff");
       } else {
         popoverManageBtn.classList.add("hidden");
       }
@@ -5680,8 +5824,9 @@
       const list = Array.isArray(users) ? users : [];
       const pendingCount = list.filter(u => u.statusAkun === "Menunggu").length;
       if (badge) {
+        const isFullAdmin = String(state.user?.role || state.user?.roleFinal || "").trim() === "Administrator";
         badge.textContent = pendingCount;
-        badge.classList.toggle("hidden", pendingCount === 0);
+        badge.classList.toggle("hidden", !isFullAdmin || pendingCount === 0);
       }
       if (metaEl) {
         metaEl.textContent = `${list.length} akun · ${pendingCount} menunggu`;
@@ -5838,13 +5983,11 @@
       const viewEl = document.getElementById(`view-${targetTab}`);
       if (viewEl) viewEl.classList.remove("hidden");
       document.querySelectorAll(".main-tab-btn").forEach(btn => {
-        btn.classList.remove("border-brand-600", "text-brand-700", "font-bold");
-        btn.classList.add("border-transparent", "text-slate-500", "font-semibold");
+        btn.classList.remove("is-active");
       });
       const activeBtn = document.getElementById(`mainTab-${targetTab}`);
       if (activeBtn) {
-        activeBtn.classList.add("border-brand-600", "text-brand-700", "font-bold");
-        activeBtn.classList.remove("border-transparent", "text-slate-500", "font-semibold");
+        activeBtn.classList.add("is-active");
       }
       if (targetTab === "launcher") {
         renderHomeResume();
@@ -5858,6 +6001,11 @@
       } else if (targetTab === "compliance") {
         if (state.user?.divisi === "Keuangan") renderControllerDashboard();
         else renderTaxChecklist();
+      } else if (targetTab === "admin") {
+        configureAdminSubTabsForUser(state.user);
+        if (state.user?.role !== "Administrator") {
+          switchAdminSubTab("staff");
+        }
       }
     }
 
@@ -11618,17 +11766,30 @@
     });
 
     function switchAdminSubTab(sub) {
+      const isFullAdmin = String(state.user?.role || state.user?.roleFinal || "").trim() === "Administrator";
+      if (!isFullAdmin) {
+        if (!canManageStaffAvailability(state.user)) return;
+        sub = "staff";
+      }
       document.querySelectorAll(".adm-view").forEach(v => v.classList.add("hidden"));
-      document.getElementById(`admView-${sub}`).classList.remove("hidden");
+      const targetView = document.getElementById(`admView-${sub}`);
+      if (targetView) targetView.classList.remove("hidden");
       document.querySelectorAll(".adm-sub-btn").forEach(b => {
         b.classList.remove("bg-white", "text-brand-700", "shadow-2xs", "font-bold");
         b.classList.add("text-slate-600", "font-semibold");
       });
       const act = document.getElementById(`admBtn-${sub}`);
-      act.classList.add("bg-white", "text-brand-700", "shadow-2xs", "font-bold");
-      act.classList.remove("text-slate-600", "font-semibold");
-      if (sub === "staff") renderAdminStaffCards();
-      if (sub === "database") renderAdminDatabaseTab();
+      if (act) {
+        act.classList.add("bg-white", "text-brand-700", "shadow-2xs", "font-bold");
+        act.classList.remove("text-slate-600", "font-semibold");
+      }
+      if (sub === "staff") {
+        renderAdminStaffCards();
+        if (!document.getElementById("stfSlotsContainer")?.children.length) {
+          resetStaffForm();
+        }
+      }
+      if (sub === "database" && isFullAdmin) renderAdminDatabaseTab();
     }
 
     // ===================================================================
@@ -12488,6 +12649,9 @@
 
     async function saveStaffItem(e) {
       e.preventDefault();
+      if (!canManageStaffAvailability(state.user)) {
+        return showToast("Hanya Administrator atau Divisi Keuangan Role Manajemen yang dapat mengubah ketersediaan staf.", "error");
+      }
       const id = document.getElementById("editStaffId").value || ("stf-" + Date.now());
       const name = document.getElementById("stfNameInput").value.trim();
       const branches = Array.from(document.querySelectorAll(".stf-branch-chk:checked")).map(c => c.value);
@@ -12592,6 +12756,9 @@
     }
 
     async function deleteStaffItem(id) {
+      if (!canManageStaffAvailability(state.user)) {
+        return showToast("Hanya Administrator atau Divisi Keuangan Role Manajemen yang dapat menghapus data staf.", "error");
+      }
       if (!confirm("Hapus staf ini dari daftar ketersediaan?")) return;
       state.staffAvailability = state.staffAvailability.filter(s => s.id !== id);
       await syncStaffAvailabilityToServer();
@@ -14401,7 +14568,7 @@
       const sel = document.getElementById("roYearFilter");
       if (!sel) return;
       const cur = sel.value || "ALL";
-      const years = new Set([new Date().getFullYear()]);
+      const years = new Set(getAvailableYears(false));
       (scopedRabs || []).forEach(r => { if (r.Tahun) years.add(Number(r.Tahun)); });
       (scopedLpjs || []).forEach(l => { if (l.Tahun) years.add(Number(l.Tahun)); });
       const sorted = Array.from(years).filter(Boolean).sort((a, b) => b - a);
