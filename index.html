@@ -4904,6 +4904,7 @@
       const u = state.user;
       if (!u) return false;
       if (u.role === "Administrator") return true;
+      if (isFinanceManajemenUser(u)) return true;
       return u.divisi === "Keuangan" && u.cabang === "Semua Cabang";
     }
 
@@ -5455,12 +5456,12 @@
       document.getElementById("navUserRole").textContent = roleLabel;
       document.getElementById("launcherScopeLabel").textContent = `${divLabel}${u.subDivisi ? " • " + u.subDivisi : ""} • ${u.cabang}`;
 
-      // Hanya Divisi Keuangan (Administrator/Keuangan) yang dapat mengedit data Keuangan & Pagu master
-      const isFinanceDiv = (u.divisi === "Keuangan");
-      document.getElementById("btnEditFinance").classList.toggle("hidden", !(isFinanceDiv && canViewFinanceReport(u)));
-      document.getElementById("btnEditBudget").classList.toggle("hidden", !isFinanceDiv);
+      // Administrator & Divisi Keuangan Role Manajemen memiliki akses penuh edit master Keuangan & Pagu
+      const canEditMasterFinance = (u.role === "Administrator" || isFinanceManajemenUser(u));
+      document.getElementById("btnEditFinance").classList.toggle("hidden", !(canEditMasterFinance && canViewFinanceReport(u)));
+      document.getElementById("btnEditBudget").classList.toggle("hidden", !canEditMasterFinance);
       const btnQuickAdd = document.getElementById("btnQuickAddBudgetMonth");
-      if (btnQuickAdd) btnQuickAdd.classList.toggle("hidden", !isFinanceDiv);
+      if (btnQuickAdd) btnQuickAdd.classList.toggle("hidden", !canEditMasterFinance);
 
       const allowedTabs = getAllowedMainTabs();
       ["launcher", "finance", "budget", "rombongan", "tax", "compliance", "admin"].forEach(t => {
@@ -5613,23 +5614,43 @@
           }
         },
         onFinance: (items) => {
-          state.financeData = items.map(r => ({
-            ...r,
-            Pendapatan: Number(r.Pendapatan || 0),
-            Beban: Number(r.Beban || 0),
-            Tahun: Number(r.Tahun),
-            Bulan: Number(r.Bulan)
-          }));
+          state.financeData = items.map(r => {
+            const bulan = Number(r.Bulan);
+            const tahun = Number(r.Tahun);
+            const pendTotal = Number(r.Pendapatan || 0);
+            const hasSplit = r.Pendapatan_Reguler !== undefined || r.Pendapatan_Rombongan !== undefined;
+            return {
+              ...r,
+              Periode: formatPeriodLabel(bulan, tahun),
+              Pendapatan: pendTotal,
+              Pendapatan_Reguler: hasSplit ? Number(r.Pendapatan_Reguler || 0) : pendTotal,
+              Pendapatan_Rombongan: hasSplit ? Number(r.Pendapatan_Rombongan || 0) : 0,
+              Beban: Number(r.Beban || 0),
+              Total_Beban: Number(r.Total_Beban ?? r.Beban ?? 0),
+              MoM_Persen: Number(r.MoM_Persen || 0),
+              YoY_Persen: Number(r.YoY_Persen || 0),
+              Status_Closing: r.Status_Closing || "Selesai",
+              Catatan_Analisa: r.Catatan_Analisa || r.Catatan || "",
+              Rekomendasi: r.Rekomendasi || "",
+              Tahun: tahun,
+              Bulan: bulan
+            };
+          });
           refreshAllActiveViewsFromCloud();
         },
         onBudgets: (items) => {
-          state.budgetData = items.map(b => ({
-            ...b,
-            Pagu_Awal: Number(b.Pagu || b.Nominal || 0),
-            Realisasi_Terpakai: Number(b.Realisasi_Terpakai || 0),
-            Tahun: Number(b.Tahun),
-            Bulan: Number(b.Bulan)
-          }));
+          state.budgetData = items.map(b => {
+            const bulan = Number(b.Bulan);
+            const tahun = Number(b.Tahun);
+            return {
+              ...b,
+              Periode: formatPeriodLabel(bulan, tahun),
+              Pagu_Awal: Number(b.Pagu || b.Nominal || 0),
+              Realisasi_Terpakai: Number(b.Realisasi_Terpakai || 0),
+              Tahun: tahun,
+              Bulan: bulan
+            };
+          });
           refreshAllActiveViewsFromCloud();
         },
         onProposals: (items) => {
@@ -5661,9 +5682,24 @@
           }
         },
         onSettings: (settingId, payload) => {
-          if (settingId === "apps" && Array.isArray(payload)) state.apps = payload;
-          if (settingId === "broadcasts" && Array.isArray(payload)) state.broadcasts = payload;
-          if (settingId === "staffAvailability" && Array.isArray(payload)) state.staffAvailability = normalizeStaffList(payload);
+          if (settingId === "apps" && Array.isArray(payload)) {
+            state.apps = payload;
+            localStorage.setItem("kilc_apps_v29", JSON.stringify(payload));
+          }
+          if (settingId === "broadcasts" && Array.isArray(payload)) {
+            state.broadcasts = payload;
+            localStorage.setItem("kilc_broadcasts_v29", JSON.stringify(payload));
+            if (state.user?.role === "Administrator" && !document.getElementById("admView-broadcast")?.classList.contains("hidden")) {
+              renderBroadcastEditor();
+            }
+          }
+          if (settingId === "staffAvailability" && Array.isArray(payload)) {
+            state.staffAvailability = normalizeStaffList(payload);
+            localStorage.setItem("kilc_staff_v31", JSON.stringify(state.staffAvailability));
+            if (!document.getElementById("admView-staff")?.classList.contains("hidden")) {
+              renderAdminStaffCards();
+            }
+          }
           if (settingId === "complianceItems" && Array.isArray(payload)) {
             localStorage.setItem("kilc_compliance_items_v1", JSON.stringify(payload));
           }
@@ -6949,7 +6985,7 @@
     }
 
     function populateBranchFilters() {
-      const isSingleBranch = (state.user.divisi === "Cabang" || state.user.divisi === "Keuangan") && state.user.cabang && state.user.cabang !== "Semua Cabang";
+      const isSingleBranch = !isFinanceManajemenUser(state.user) && (state.user.divisi === "Cabang" || state.user.divisi === "Keuangan") && state.user.cabang && state.user.cabang !== "Semua Cabang";
       const options = isSingleBranch
         ? `<option value="${state.user.cabang}">${state.user.cabang}</option>`
         : `<option value="ALL">Semua Cabang (Konsolidasi)</option>` + CABANG_LIST.map(c => `<option value="${c}">${c}</option>`).join("");
@@ -7171,19 +7207,27 @@
         Update_Terakhir: new Date().toLocaleString("id-ID")
       };
 
-      const idx = state.financeData.findIndex(r => r.Cabang === record.Cabang && Number(r.Bulan) === m && Number(r.Tahun) === y);
-      if (idx > -1) state.financeData[idx] = record; else state.financeData.push(record);
+      if (state.user?.role !== "Administrator" && !isFinanceManajemenUser(state.user)) {
+        return showToast("Hanya Administrator atau Divisi Keuangan Role Manajemen yang dapat mengubah data keuangan.", "error");
+      }
+      const totalPendapatan = Number(record.Pendapatan_Reguler || 0) + Number(record.Pendapatan_Rombongan || 0);
+      const totalBeban = Number(record.Total_Beban || 0);
 
       if (isCloudLive()) {
-        await window.KILC_CLOUD.upsertFinanceRecord({
-          ...record,
-          Pendapatan: record.Pendapatan_Omzet ?? record.Pendapatan ?? 0,
-          Beban: record.Total_Beban ?? record.Beban ?? 0,
-          Laba: (record.Pendapatan_Omzet ?? record.Pendapatan ?? 0) - (record.Total_Beban ?? record.Beban ?? 0),
-          BEP: record.BEP ?? 0,
-          Pajak: record.Pajak ?? 0,
-          Catatan: record.Catatan_Analisa || ""
-        });
+        try {
+          await window.KILC_CLOUD.upsertFinanceRecord({
+            ...record,
+            Pendapatan: totalPendapatan,
+            Beban: totalBeban,
+            Laba: totalPendapatan - totalBeban,
+            BEP: getBranchBep(record.Cabang),
+            Pajak: record.Pajak ?? 0,
+            Catatan: record.Catatan_Analisa || ""
+          });
+        } catch (err) {
+          console.error("saveFinanceRecord error:", err);
+          return showToast("Gagal menyimpan data keuangan ke Firebase. Periksa koneksi & hak akses akun.", "error");
+        }
       } else if (IS_DEMO_MODE) {
         const dIdx = DEMO_FINANCE.findIndex(r => r.Cabang === record.Cabang && Number(r.Bulan) === m && Number(r.Tahun) === y);
         if (dIdx > -1) DEMO_FINANCE[dIdx] = record; else DEMO_FINANCE.push(record);
@@ -7194,6 +7238,9 @@
           body: JSON.stringify({ action: "upsertFinance", nik: state.user.nik, sessionKey: state.user.sessionKey, record })
         });
       }
+
+      const idx = state.financeData.findIndex(r => r.Cabang === record.Cabang && Number(r.Bulan) === m && Number(r.Tahun) === y);
+      if (idx > -1) state.financeData[idx] = record; else state.financeData.push(record);
       state.finYear = y;
       syncFinancePeriodControls();
       renderFinanceView();
@@ -7320,7 +7367,7 @@
 
     function renderFinanceView() {
       if (!canViewFinanceReport()) return;
-      const isSingleBranchFin = (state.user?.divisi === "Cabang" || state.user?.divisi === "Keuangan") && state.user?.cabang && state.user.cabang !== "Semua Cabang";
+      const isSingleBranchFin = !isFinanceManajemenUser(state.user) && (state.user?.divisi === "Cabang" || state.user?.divisi === "Keuangan") && state.user?.cabang && state.user.cabang !== "Semua Cabang";
       const selected = isSingleBranchFin ? state.user.cabang : (document.getElementById("finBranchFilter").value || "ALL");
       const activeVal = getActiveFinancePeriodValue();
       const months = getPeriodMonths(state.finPeriodMode, activeVal);
@@ -7514,7 +7561,7 @@
       if (!tbody || !tfoot) return;
 
       const selected = document.getElementById("finBranchFilter")?.value || "ALL";
-      const isFinanceDiv = state.user?.divisi === "Keuangan";
+      const isFinanceDiv = state.user?.role === "Administrator" || isFinanceManajemenUser(state.user);
       const branchScopeRows = selected === "ALL"
         ? state.financeData
         : state.financeData.filter(r => r.Cabang === selected);
@@ -7616,7 +7663,7 @@
     }
 
     function buildSimpleFinanceResumeHtml() {
-      const isSingleBranchFin = (state.user?.divisi === "Cabang" || state.user?.divisi === "Keuangan") && state.user?.cabang && state.user.cabang !== "Semua Cabang";
+      const isSingleBranchFin = !isFinanceManajemenUser(state.user) && (state.user?.divisi === "Cabang" || state.user?.divisi === "Keuangan") && state.user?.cabang && state.user.cabang !== "Semua Cabang";
       const selected = isSingleBranchFin ? state.user.cabang : (document.getElementById("finBranchFilter")?.value || "ALL");
       const activeVal = getActiveFinancePeriodValue();
       const months = getPeriodMonths(state.finPeriodMode, activeVal);
@@ -7892,7 +7939,11 @@
     }
 
     function isBudgetManagementUser() {
-      return !!state.user && (state.user.divisi === "BOT" || state.user.divisi === "Komersil" || state.user.role === "Manajemen" || state.user.role === "Administrator");
+      if (!state.user) return false;
+      if (state.user.role === "Administrator") return true;
+      // Divisi Keuangan (termasuk Role Manajemen) memiliki akses penuh keuangan KECUALI Approval RAB
+      if (state.user.divisi === "Keuangan") return false;
+      return state.user.divisi === "BOT" || state.user.divisi === "Komersil" || state.user.role === "Manajemen";
     }
 
     function isBudgetFinanceUser() {
@@ -8341,24 +8392,28 @@
         }];
       }
 
-      recordsToSave.forEach(record => {
-        const idx = state.budgetData.findIndex(b => b.Cabang === record.Cabang && b.Pos_Anggaran === record.Pos_Anggaran && Number(b.Bulan) === m && Number(b.Tahun) === y);
-        if (idx > -1) state.budgetData[idx] = record; else state.budgetData.push(record);
-        if (IS_DEMO_MODE) {
-          const dIdx = DEMO_BUDGET.findIndex(b => b.Cabang === record.Cabang && b.Pos_Anggaran === record.Pos_Anggaran && Number(b.Bulan) === m && Number(b.Tahun) === y);
-          if (dIdx > -1) DEMO_BUDGET[dIdx] = record; else DEMO_BUDGET.push(record);
-        }
-      });
+      if (state.user?.role !== "Administrator" && !isFinanceManajemenUser(state.user)) {
+        return showToast("Hanya Administrator atau Divisi Keuangan Role Manajemen yang dapat menyimpan pagu anggaran.", "error");
+      }
 
       if (isCloudLive()) {
-        for (const record of recordsToSave) {
-          await window.KILC_CLOUD.upsertBudgetTarget({
-            ...record,
-            Nominal: Number(record.Pagu_Awal || 0),
-            Pagu: Number(record.Pagu_Awal || 0)
-          });
+        try {
+          for (const record of recordsToSave) {
+            await window.KILC_CLOUD.upsertBudgetTarget({
+              ...record,
+              Nominal: Number(record.Pagu_Awal || 0),
+              Pagu: Number(record.Pagu_Awal || 0)
+            });
+          }
+        } catch (err) {
+          console.error("saveBudgetRecord error:", err);
+          return showToast("Gagal menyimpan anggaran ke Firebase. Periksa koneksi & hak akses akun.", "error");
         }
       } else if (IS_DEMO_MODE) {
+        recordsToSave.forEach(record => {
+          const dIdx = DEMO_BUDGET.findIndex(b => b.Cabang === record.Cabang && b.Pos_Anggaran === record.Pos_Anggaran && Number(b.Bulan) === m && Number(b.Tahun) === y);
+          if (dIdx > -1) DEMO_BUDGET[dIdx] = record; else DEMO_BUDGET.push(record);
+        });
         saveDemoBudget(DEMO_BUDGET);
       } else {
         for (const record of recordsToSave) {
@@ -8368,6 +8423,11 @@
           });
         }
       }
+
+      recordsToSave.forEach(record => {
+        const idx = state.budgetData.findIndex(b => b.Cabang === record.Cabang && b.Pos_Anggaran === record.Pos_Anggaran && Number(b.Bulan) === m && Number(b.Tahun) === y);
+        if (idx > -1) state.budgetData[idx] = record; else state.budgetData.push(record);
+      });
 
       state.bgtYear = y;
       syncBudgetPeriodControls();
@@ -8511,7 +8571,7 @@
       const summaryPill = document.getElementById("bgtYearlySummaryPill");
       if (!stripEl) return;
 
-      const isFinanceDiv = state.user?.divisi === "Keuangan";
+      const isFinanceDiv = state.user?.role === "Administrator" || isFinanceManajemenUser(state.user);
       const scoped = (selected === "ALL" ? state.budgetData : state.budgetData.filter(b => b.Cabang === selected))
         .filter(b => Number(b.Tahun) === Number(year) && posNames.includes(b.Pos_Anggaran));
 
@@ -8567,7 +8627,7 @@
       const subEl = document.getElementById("bgtRecapSubtitle");
       if (!tbody || !tfoot) return;
 
-      const isFinanceDiv = state.user?.divisi === "Keuangan";
+      const isFinanceDiv = state.user?.role === "Administrator" || isFinanceManajemenUser(state.user);
       const tab = state.bgtRecapTab;
       const scopedAllYears = (selected === "ALL" ? state.budgetData : state.budgetData.filter(b => b.Cabang === selected))
         .filter(b => posNames.includes(b.Pos_Anggaran));
@@ -10947,6 +11007,7 @@
       const updated = {
         ...item,
         cek: true,
+        checkedKeuangan: true,
         lockedBy: state.user.namaLengkap || state.user.nik,
         lockedAt: formatNowStamp(),
         updatedAt: formatNowStamp()
@@ -12850,7 +12911,12 @@
       localStorage.setItem("kilc_broadcasts_v29", JSON.stringify(state.broadcasts));
       updateMarqueeUI();
       if (isCloudLive() && window.KILC_CLOUD?.saveSetting) {
-        await window.KILC_CLOUD.saveSetting("broadcasts", state.broadcasts).catch(() => {});
+        try {
+          await window.KILC_CLOUD.saveSetting("broadcasts", state.broadcasts);
+        } catch (err) {
+          console.error("saveAllBroadcasts error:", err);
+          return showToast("Gagal menyiarkan broadcast ke Firebase. Periksa koneksi & hak akses Administrator.", "error");
+        }
       } else if (!IS_DEMO_MODE) {
         await fetch(WEB_APP_URL, {
           method: "POST",
@@ -12863,7 +12929,7 @@
           })
         });
       }
-      showToast("Running text broadcast berhasil disinkronkan.", "success");
+      showToast("Running text broadcast berhasil disiarkan secara real-time ke seluruh user.", "success");
     }
 
     function renderAdminAppsTable() {
@@ -14790,7 +14856,7 @@
             const varCost = Number(l.totalBiaya || 0) - Number(l.rabTotalAnggaran || 0);
             const overBudget = varCost > 0;
             const safeUrl = getSafeHttpUrl(l.buktiUrl);
-            const canEditLpj = !l.checkedKeuangan && (isBranch || state.user.role === "Administrator");
+            const canEditLpj = !l.checkedKeuangan && (isBranch || state.user.role === "Administrator" || isFinanceManajemenUser(state.user));
             return `
               <tr class="hover:bg-slate-50/80 transition">
                 <td class="py-2.5 px-3 text-center text-slate-500 tabular-nums">${i + 1}</td>
@@ -16073,6 +16139,9 @@
     }
 
     function openRoApprovalModal(id) {
+      if (!isBudgetManagementUser()) {
+        return showToast("Approval RAB Rombongan khusus Manajemen non-Keuangan / Administrator.", "error");
+      }
       const rec = (state.rombonganRabs || []).find(r => r.id === id);
       if (!rec) return;
       state.roActionCtx = { type: "approve_rab", id };
@@ -16106,6 +16175,9 @@
       const ctx = state.roActionCtx;
       if (!ctx) return;
       if (ctx.type === "approve_rab") {
+        if (!isBudgetManagementUser()) {
+          return showToast("Approval RAB Rombongan khusus Manajemen non-Keuangan / Administrator.", "error");
+        }
         const idx = (state.rombonganRabs || []).findIndex(r => r.id === ctx.id);
         if (idx === -1) return;
         const target = state.rombonganRabs[idx];

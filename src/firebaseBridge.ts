@@ -545,23 +545,35 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
     handleFirestoreError(error, OperationType.LIST, 'docParafs');
   }
 
-  // 6. appSettings (one-time bounded read per session to minimize real-time units)
+  // 6. appSettings (real-time onSnapshot pada 5 dokumen konfigurasi agar broadcast & ketersediaan staf langsung sinkron ke semua user)
   const settingsIds = ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'];
-  void Promise.all(
-    settingsIds.map(async (settingId) => {
-      try {
-        const snap = await getDoc(doc(db, 'appSettings', settingId));
-        if (snap.exists()) {
-          const payload = snap.data().payload;
-          if (Array.isArray(payload) && payload.length) {
-            callbacks.onSettings?.(settingId, payload);
-          }
-        }
-      } catch (error) {
-        console.warn('Setting read skipped:', settingId, error);
-      }
-    }),
-  );
+  try {
+    const qSettings = query(
+      collection(db, 'appSettings'),
+      where('settingId', 'in', settingsIds),
+      limit(10),
+    );
+    activeUnsubs.push(
+      onSnapshot(
+        qSettings,
+        (snap) => {
+          snap.docs.forEach((d) => {
+            const data = d.data() as Record<string, unknown>;
+            const sid = String(data.settingId || d.id);
+            const payload = data.payload;
+            if (Array.isArray(payload) && payload.length) {
+              callbacks.onSettings?.(sid, payload);
+            }
+          });
+        },
+        (error) => {
+          console.warn('appSettings real-time listener warning:', error);
+        },
+      ),
+    );
+  } catch (error) {
+    console.warn('appSettings real-time setup skipped:', error);
+  }
 
   // 7. notifications (bounded real-time feed)
   try {
@@ -698,6 +710,19 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
   }
 }
 
+function isFinanceManajemenProfile(profile: UserProfileRecord | null): boolean {
+  return Boolean(profile && profile.divisi === 'Keuangan' && profile.roleFinal === 'Manajemen');
+}
+
+function isRabApproverProfile(profile: UserProfileRecord | null): boolean {
+  return Boolean(profile && profile.roleFinal === 'Manajemen' && profile.divisi !== 'Keuangan');
+}
+
+function normalizePeriodeYYYYMM(rawPeriode: unknown, tahun: number, bulan: number): string {
+  const s = String(rawPeriode || '').trim();
+  return /^[0-9]{4}-[0-9]{2}$/.test(s) ? s : safePeriod(tahun, bulan);
+}
+
 async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
@@ -705,9 +730,17 @@ async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> 
   const tahun = safeInt(raw.Tahun, 2020, 2100, new Date().getFullYear());
   const bulan = safeInt(raw.Bulan, 0, 12, 0);
   const recordId = sanitizeId(raw.recordId ? String(raw.recordId) : `fin_${cabang}_${tahun}_${bulan}`);
-  const periode = clip(raw.Periode || safePeriod(tahun, bulan), 7);
-  const pendapatan = safeNum(raw.Pendapatan ?? raw.Omzet, 0);
-  const beban = safeNum(raw.Beban ?? raw.Pengeluaran, 0);
+  const periode = normalizePeriodeYYYYMM(raw.Periode, tahun, bulan);
+  const pendReg = safeNum(raw.Pendapatan_Reguler, 0);
+  const pendRom = safeNum(raw.Pendapatan_Rombongan, 0);
+  const hasSplit = raw.Pendapatan_Reguler !== undefined || raw.Pendapatan_Rombongan !== undefined;
+  const pendapatan = safeNum(raw.Pendapatan ?? raw.Omzet ?? (hasSplit ? pendReg + pendRom : 0), 0);
+  const beban = safeNum(raw.Beban ?? raw.Total_Beban ?? raw.Pengeluaran, 0);
+  const mom = Number.isFinite(Number(raw.MoM_Persen)) ? Number(raw.MoM_Persen) : 0;
+  const yoy = Number.isFinite(Number(raw.YoY_Persen)) ? Number(raw.YoY_Persen) : 0;
+  const statusClosing = clip(raw.Status_Closing || 'Selesai', 40);
+  const catatan = clip(raw.Catatan ?? raw.Catatan_Analisa, 500);
+  const rekomendasi = clip(raw.Rekomendasi, 500);
   const path = `financeRecords/${recordId}`;
   try {
     const ref = doc(db, 'financeRecords', recordId);
@@ -719,11 +752,17 @@ async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> 
         Bulan: bulan,
         Cabang: cabang,
         Pendapatan: pendapatan,
+        Pendapatan_Reguler: hasSplit ? pendReg : pendapatan,
+        Pendapatan_Rombongan: hasSplit ? pendRom : 0,
         Beban: beban,
         Laba: Number.isFinite(Number(raw.Laba)) ? Number(raw.Laba) : pendapatan - beban,
         BEP: safeNum(raw.BEP, 0),
         Pajak: safeNum(raw.Pajak, 0),
-        Catatan: clip(raw.Catatan, 500),
+        MoM_Persen: mom,
+        YoY_Persen: yoy,
+        Status_Closing: statusClosing,
+        Catatan: catatan,
+        Rekomendasi: rekomendasi,
         updatedBy: clip(currentProfile.namaLengkap || 'Admin', 120),
         updatedAt: serverTimestamp(),
       });
@@ -735,11 +774,17 @@ async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> 
         Bulan: bulan,
         Cabang: cabang,
         Pendapatan: pendapatan,
+        Pendapatan_Reguler: hasSplit ? pendReg : pendapatan,
+        Pendapatan_Rombongan: hasSplit ? pendRom : 0,
         Beban: beban,
         Laba: Number.isFinite(Number(raw.Laba)) ? Number(raw.Laba) : pendapatan - beban,
         BEP: safeNum(raw.BEP, 0),
         Pajak: safeNum(raw.Pajak, 0),
-        Catatan: clip(raw.Catatan, 500),
+        MoM_Persen: mom,
+        YoY_Persen: yoy,
+        Status_Closing: statusClosing,
+        Catatan: catatan,
+        Rekomendasi: rekomendasi,
         ownerId: uid,
         updatedBy: clip(currentProfile.namaLengkap || 'Admin', 120),
         createdAt: serverTimestamp(),
@@ -759,8 +804,8 @@ async function upsertBudgetTarget(raw: Record<string, unknown>): Promise<void> {
   const bulan = safeInt(raw.Bulan, 0, 12, 0);
   const pos = safePos(raw.Pos_Anggaran);
   const recordId = sanitizeId(raw.recordId ? String(raw.recordId) : `bgt_${cabang}_${tahun}_${bulan}_${pos}`);
-  const periode = clip(raw.Periode || safePeriod(tahun, bulan), 7);
-  const nominal = safeNum(raw.Nominal ?? raw.Pagu ?? raw.Anggaran, 0);
+  const periode = normalizePeriodeYYYYMM(raw.Periode, tahun, bulan);
+  const nominal = safeNum(raw.Nominal ?? raw.Pagu ?? raw.Pagu_Awal ?? raw.Anggaran, 0);
   const path = `budgetTargets/${recordId}`;
   try {
     const ref = doc(db, 'budgetTargets', recordId);
@@ -848,7 +893,7 @@ async function upsertProposal(raw: Record<string, unknown>): Promise<void> {
         const full = buildProposalPayload(raw, id, String(existing.ownerId || uid));
         const { id: _i, ownerId: _o, ...rest } = full;
         await updateDoc(ref, { ...rest, updatedAt: serverTimestamp() });
-      } else if (role === 'Manajemen') {
+      } else if (isRabApproverProfile(currentProfile)) {
         await updateDoc(ref, {
           catatan: mgmtNote,
           catatanMgmt: mgmtNote,
@@ -934,9 +979,12 @@ async function upsertSettlement(raw: Record<string, unknown>): Promise<void> {
       const existing = snap.data();
       if (existing.checkedKeuangan === true) return; // permanent lock
       const isAdm = currentProfile.roleFinal === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email);
-      if (isAdm) {
+      const isFinMgr = isFinanceManajemenProfile(currentProfile);
+      const isFin = currentProfile.divisi === 'Keuangan';
+      const isChecked = Boolean(raw.checkedKeuangan ?? raw.cek);
+      if (isAdm || isFinMgr) {
         await updateDoc(ref, {
-          checkedKeuangan: Boolean(raw.checkedKeuangan),
+          checkedKeuangan: isChecked,
           catatanKeuangan: clip(raw.catatanKeuangan, 500),
           lockedBy: clip(raw.lockedBy, 120),
           lockedAt: clip(raw.lockedAt, 60),
@@ -946,6 +994,14 @@ async function upsertSettlement(raw: Record<string, unknown>): Promise<void> {
           pic: clip(raw.pic, 120),
           vendor: clip(raw.vendor, 160),
           buktiUrl: clip(raw.buktiUrl, 600),
+          updatedAt: serverTimestamp(),
+        });
+      } else if (isFin && (isChecked || raw.catatanKeuangan !== undefined)) {
+        await updateDoc(ref, {
+          checkedKeuangan: isChecked,
+          catatanKeuangan: clip(raw.catatanKeuangan, 500),
+          lockedBy: clip(raw.lockedBy, 120),
+          lockedAt: clip(raw.lockedAt, 60),
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -962,9 +1018,12 @@ async function upsertSettlement(raw: Record<string, unknown>): Promise<void> {
         });
       }
     } else {
-      const isAdm = currentProfile.roleFinal === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email);
+      const isAdmOrFinMgr = currentProfile.roleFinal === 'Administrator'
+        || isBootstrappedAdminEmail(currentProfile.email)
+        || isFinanceManajemenProfile(currentProfile);
+      const isChecked = Boolean(raw.checkedKeuangan ?? raw.cek);
       const payload = buildSettlementPayload(
-        { ...raw, checkedKeuangan: isAdm ? Boolean(raw.checkedKeuangan) : false },
+        { ...raw, checkedKeuangan: isAdmOrFinMgr ? isChecked : false },
         id,
         uid,
       );
@@ -1033,9 +1092,10 @@ async function saveSetting(settingId: string, payload: unknown[]): Promise<void>
   const uid = auth.currentUser?.uid;
   if (!uid || !currentProfile) return;
   if (!['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'].includes(settingId)) return;
-  const canSaveBranchBep = settingId === 'branchBep' && currentProfile.divisi === 'Keuangan' && currentProfile.cabang === 'Semua Cabang';
-  const canSaveStaffAvailability = settingId === 'staffAvailability' && currentProfile.divisi === 'Keuangan' && currentProfile.roleFinal === 'Manajemen';
-  if (currentProfile.roleFinal !== 'Administrator' && !canSaveBranchBep && !canSaveStaffAvailability) return;
+  const isFinMgr = isFinanceManajemenProfile(currentProfile);
+  const canSaveBranchBep = settingId === 'branchBep' && (isFinMgr || (currentProfile.divisi === 'Keuangan' && currentProfile.cabang === 'Semua Cabang'));
+  const canSaveFinMgrSetting = (settingId === 'staffAvailability' || settingId === 'complianceItems') && isFinMgr;
+  if (currentProfile.roleFinal !== 'Administrator' && !isBootstrappedAdminEmail(currentProfile.email) && !canSaveBranchBep && !canSaveFinMgrSetting) return;
   const path = `appSettings/${settingId}`;
   try {
     await setDoc(doc(db, 'appSettings', settingId), {
@@ -1157,7 +1217,7 @@ async function upsertRombonganRab(raw: Record<string, unknown>): Promise<void> {
         const full = buildRombonganRabPayload(raw, id, String(existing.ownerId || uid));
         const { id: _i, ownerId: _o, ...rest } = full;
         await updateDoc(ref, { ...rest, updatedAt: serverTimestamp() });
-      } else if (role === 'Manajemen') {
+      } else if (isRabApproverProfile(currentProfile)) {
         await updateDoc(ref, {
           status: safeStatus(raw.status),
           catatanMgmt: clip(raw.catatanMgmt, 500),
@@ -1232,8 +1292,9 @@ async function upsertRombonganLpj(raw: Record<string, unknown>): Promise<void> {
       const existing = snap.data();
       if (existing.checkedKeuangan === true) return;
       const isAdm = currentProfile.roleFinal === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email);
+      const isFinMgr = isFinanceManajemenProfile(currentProfile);
       const isFin = currentProfile.divisi === 'Keuangan';
-      if (isAdm) {
+      if (isAdm || isFinMgr) {
         await updateDoc(ref, {
           checkedKeuangan: Boolean(raw.checkedKeuangan),
           catatanKeuangan: clip(raw.catatanKeuangan, 500),

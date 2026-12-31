@@ -74,6 +74,14 @@ service cloud.firestore {
       return hasProfile() && myProfile().statusAkun == 'Aktif' && myProfile().divisi == 'Keuangan';
     }
 
+    function isFinanceManajemen() {
+      return isKeuangan() && isManajemen();
+    }
+
+    function isRabApproverManajemen() {
+      return isManajemen() && !isKeuangan();
+    }
+
     function canAccessAllBranches() {
       return isAdmin() || isManajemen() || (isKeuangan() && myProfile().cabang == 'Semua Cabang');
     }
@@ -149,7 +157,7 @@ service cloud.firestore {
 
     function isValidFinanceRecord(d) {
       return d.keys().hasAll(['recordId', 'Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Beban', 'Laba', 'BEP', 'Pajak', 'Catatan', 'ownerId', 'updatedBy', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['recordId', 'Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Beban', 'Laba', 'BEP', 'Pajak', 'Catatan', 'ownerId', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['recordId', 'Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Pendapatan_Reguler', 'Pendapatan_Rombongan', 'Beban', 'Laba', 'BEP', 'Pajak', 'MoM_Persen', 'YoY_Persen', 'Status_Closing', 'Catatan', 'Rekomendasi', 'ownerId', 'updatedBy', 'createdAt', 'updatedAt'])
         && isValidId(d.recordId)
         && isValidString(d.Periode, 7, 7)
         && d.Periode.matches('^[0-9]{4}-[0-9]{2}$')
@@ -157,11 +165,17 @@ service cloud.firestore {
         && d.Bulan is int && d.Bulan >= 0 && d.Bulan <= 12
         && isValidString(d.Cabang, 1, 60)
         && d.Pendapatan is number && d.Pendapatan >= 0
+        && (!('Pendapatan_Reguler' in d) || (d.Pendapatan_Reguler is number && d.Pendapatan_Reguler >= 0))
+        && (!('Pendapatan_Rombongan' in d) || (d.Pendapatan_Rombongan is number && d.Pendapatan_Rombongan >= 0))
         && d.Beban is number && d.Beban >= 0
         && d.Laba is number
         && d.BEP is number && d.BEP >= 0
         && d.Pajak is number && d.Pajak >= 0
+        && (!('MoM_Persen' in d) || d.MoM_Persen is number)
+        && (!('YoY_Persen' in d) || d.YoY_Persen is number)
+        && (!('Status_Closing' in d) || isValidString(d.Status_Closing, 0, 40))
         && isValidString(d.Catatan, 0, 500)
+        && (!('Rekomendasi' in d) || isValidString(d.Rekomendasi, 0, 500))
         && isValidId(d.ownerId)
         && isValidString(d.updatedBy, 1, 120)
         && d.createdAt is timestamp
@@ -420,7 +434,7 @@ service cloud.firestore {
       allow get: if isValidId(recordId) && canViewFinanceReport() && isBranchMatch(existing().Cabang);
       allow list: if canViewFinanceReport() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
-      allow create: if isAdmin()
+      allow create: if (isAdmin() || isFinanceManajemen())
         && isValidId(recordId)
         && isValidFinanceRecord(incoming())
         && incoming().recordId == recordId
@@ -428,16 +442,16 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if (isAdmin() || isFinanceManajemen())
         && isValidId(recordId)
         && isValidFinanceRecord(incoming())
         && incoming().recordId == existing().recordId
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Beban', 'Laba', 'BEP', 'Pajak', 'Catatan', 'updatedBy', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Pendapatan_Reguler', 'Pendapatan_Rombongan', 'Beban', 'Laba', 'BEP', 'Pajak', 'MoM_Persen', 'YoY_Persen', 'Status_Closing', 'Catatan', 'Rekomendasi', 'updatedBy', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(recordId);
+      allow delete: if (isAdmin() || isFinanceManajemen()) && isValidId(recordId);
     }
 
     // ---------- /budgetTargets/{targetId} ----------
@@ -445,7 +459,7 @@ service cloud.firestore {
       allow get: if isActiveUser() && isValidId(targetId) && isBranchMatch(existing().Cabang);
       allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
-      allow create: if isAdmin()
+      allow create: if (isAdmin() || isFinanceManajemen())
         && isValidId(targetId)
         && isValidBudgetTarget(incoming())
         && incoming().recordId == targetId
@@ -453,7 +467,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
+      allow update: if (isAdmin() || isFinanceManajemen())
         && isValidId(targetId)
         && isValidBudgetTarget(incoming())
         && incoming().recordId == existing().recordId
@@ -462,7 +476,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['Periode', 'Tahun', 'Bulan', 'Cabang', 'Pos_Anggaran', 'Nominal', 'Pagu', 'updatedBy', 'updatedAt']);
 
-      allow delete: if isAdmin() && isValidId(targetId);
+      allow delete: if (isAdmin() || isFinanceManajemen()) && isValidId(targetId);
     }
 
     // ---------- /rabProposals/{proposalId} ----------
@@ -478,7 +492,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isBranchMatch(incoming().Cabang)
-        && (isAdmin() || isManajemen() || incoming().status in ['Pending', 'Submit']);
+        && (isAdmin() || isRabApproverManajemen() || incoming().status in ['Pending', 'Submit']);
 
       allow update: if isActiveUser()
         && isValidId(proposalId)
@@ -490,7 +504,7 @@ service cloud.firestore {
         && isBranchMatch(existing().Cabang)
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['rabNo', 'Cabang', 'Tahun', 'Bulan', 'Pos_Anggaran', 'docPos', 'isListrikMember', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'itemNote', 'catatan', 'catatanMgmt', 'revisionMeta', 'status', 'bankName', 'bankAccount', 'bankHolder', 'updatedAt']))
-          || (isManajemen()
+          || (isRabApproverManajemen()
               && (isStaffAllowedForPos(myProfile().subDivisi, existing().docPos) || isMgrAllowedForPos(myProfile().subDivisi, existing().docPos))
               && incoming().diff(existing()).affectedKeys().hasOnly(['catatan', 'catatanMgmt', 'revisionMeta', 'status', 'updatedAt']))
           || (existing().status != 'Approved' && incoming().Cabang == existing().Cabang && incoming().status in ['Pending', 'Submit'] && incoming().diff(existing()).affectedKeys().hasOnly(['deskripsi', 'qty', 'harga', 'pic', 'vendor', 'itemNote', 'status', 'bankName', 'bankAccount', 'bankHolder', 'isListrikMember', 'Pos_Anggaran', 'revisionMeta', 'updatedAt']))
@@ -499,7 +513,7 @@ service cloud.firestore {
       allow delete: if isActiveUser()
         && isValidId(proposalId)
         && isBranchMatch(existing().Cabang)
-        && (isAdmin() || isManajemen() || existing().status != 'Approved');
+        && (isAdmin() || isRabApproverManajemen() || existing().status != 'Approved');
     }
 
     // ---------- /lpjSettlements/{settlementId} ----------
@@ -515,7 +529,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isBranchMatch(incoming().Cabang)
-        && (isAdmin() || incoming().checkedKeuangan == false);
+        && (isAdmin() || isFinanceManajemen() || incoming().checkedKeuangan == false);
 
       allow update: if isActiveUser()
         && isValidId(settlementId)
@@ -527,7 +541,8 @@ service cloud.firestore {
         && existing().checkedKeuangan == false
         && isBranchMatch(existing().Cabang)
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'buktiUrl', 'updatedAt']))
+          ((isAdmin() || isFinanceManajemen()) && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'buktiUrl', 'updatedAt']))
+          || (isKeuangan() && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'updatedAt']))
           || (incoming().checkedKeuangan == false && incoming().Cabang == existing().Cabang && incoming().diff(existing()).affectedKeys().hasOnly(['deskripsi', 'qty', 'harga', 'pic', 'vendor', 'buktiUrl', 'isListrikMember', 'Pos_Anggaran', 'updatedAt']))
         );
 
@@ -535,7 +550,7 @@ service cloud.firestore {
         && isValidId(settlementId)
         && existing().checkedKeuangan == false
         && isBranchMatch(existing().Cabang)
-        && (isAdmin() || isManajemen() || existing().ownerId == request.auth.uid);
+        && (isAdmin() || isFinanceManajemen() || isManajemen() || existing().ownerId == request.auth.uid);
     }
 
     // ---------- /docParafs/{parafId} (Sequential 5-Party Signatures) ----------
@@ -624,8 +639,8 @@ service cloud.firestore {
       allow get: if isActiveUser() && isValidId(settingId) && settingId in ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'];
       allow list: if isActiveUser() && resource.data.settingId in ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'];
       allow create, update: if (isAdmin()
-          || (settingId == 'branchBep' && isKeuangan() && myProfile().cabang == 'Semua Cabang')
-          || (settingId == 'staffAvailability' && isKeuangan() && isManajemen()))
+          || (settingId == 'branchBep' && (isFinanceManajemen() || (isKeuangan() && myProfile().cabang == 'Semua Cabang')))
+          || (settingId in ['staffAvailability', 'complianceItems'] && isFinanceManajemen()))
         && isValidId(settingId)
         && isValidAppSetting(incoming())
         && incoming().settingId == settingId
@@ -676,7 +691,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isBranchMatch(incoming().Cabang)
-        && (isAdmin() || isManajemen() || incoming().status in ['Pending', 'Submit']);
+        && (isAdmin() || isRabApproverManajemen() || incoming().status in ['Pending', 'Submit']);
 
       allow update: if isActiveUser()
         && isValidId(docId)
@@ -688,7 +703,7 @@ service cloud.firestore {
         && isBranchMatch(existing().Cabang)
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['rabNo', 'Cabang', 'Tahun', 'Bulan', 'tipeRo', 'program', 'paket', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'dpDate', 'dpNominal', 'pelunasanDate', 'pelunasanNominal', 'rekeningBayar', 'picRo', 'totalRo', 'totalBr', 'totalPendapatan', 'totalAnggaran', 'estimasiLaba', 'marginPct', 'status', 'catatan', 'catatanMgmt', 'bankName', 'bankAccount', 'bankHolder', 'payloadJson', 'updatedAt']))
-          || (isManajemen() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'catatanMgmt', 'updatedAt']))
+          || (isRabApproverManajemen() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'catatanMgmt', 'updatedAt']))
           || (existing().status != 'Approved' && incoming().Cabang == existing().Cabang && incoming().status in ['Pending', 'Submit'] && incoming().diff(existing()).affectedKeys().hasOnly(['Tahun', 'Bulan', 'tipeRo', 'program', 'paket', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'dpDate', 'dpNominal', 'pelunasanDate', 'pelunasanNominal', 'rekeningBayar', 'picRo', 'totalRo', 'totalBr', 'totalPendapatan', 'totalAnggaran', 'estimasiLaba', 'marginPct', 'status', 'catatan', 'bankName', 'bankAccount', 'bankHolder', 'payloadJson', 'updatedAt']))
         );
 
@@ -711,7 +726,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isBranchMatch(incoming().Cabang)
-        && (isAdmin() || incoming().checkedKeuangan == false);
+        && (isAdmin() || isFinanceManajemen() || incoming().checkedKeuangan == false);
 
       allow update: if isActiveUser()
         && isValidId(docId)
@@ -723,7 +738,7 @@ service cloud.firestore {
         && existing().checkedKeuangan == false
         && isBranchMatch(existing().Cabang)
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'picRo', 'totalPendapatan', 'totalBiaya', 'realisasiLaba', 'marginPct', 'buktiUrl', 'catatan', 'payloadJson', 'updatedAt']))
+          ((isAdmin() || isFinanceManajemen()) && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'picRo', 'totalPendapatan', 'totalBiaya', 'realisasiLaba', 'marginPct', 'buktiUrl', 'catatan', 'payloadJson', 'updatedAt']))
           || (isKeuangan() && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'updatedAt']))
           || (incoming().checkedKeuangan == false && incoming().Cabang == existing().Cabang && incoming().diff(existing()).affectedKeys().hasOnly(['Tahun', 'Bulan', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'picRo', 'totalPendapatan', 'totalBiaya', 'realisasiLaba', 'marginPct', 'buktiUrl', 'catatan', 'payloadJson', 'updatedAt']))
         );
@@ -732,7 +747,7 @@ service cloud.firestore {
         && isValidId(docId)
         && existing().checkedKeuangan == false
         && isBranchMatch(existing().Cabang)
-        && (isAdmin() || existing().ownerId == request.auth.uid);
+        && (isAdmin() || isFinanceManajemen() || existing().ownerId == request.auth.uid);
     }
   }
 }
