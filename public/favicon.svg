@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="kilcBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9F1239"/>
+      <stop offset="55%" stop-color="#881337"/>
+      <stop offset="100%" stop-color="#6E0F2C"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded burgundy squircle matching KILC Finance Hub brand -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#kilcBg)"/>
+  <rect x="3.5" y="3.5" width="57" height="57" rx="13.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+
+  <!-- Geometric LC monogram (centered, crisp, zero overlap) -->
+  <path d="M12 14h5.6v18.4h8.6V38H12V14z" fill="#FFFFFF"/>
+  <path d="M48.9 19.6A9 9 0 1 0 48.9 32.4" fill="none" stroke="#FFFFFF" stroke-width="5.6" stroke-linecap="round"/>
+
+  <!-- Minimal ascending finance pulse bar below -->
+  <rect x="12" y="49.5" width="19" height="2.8" rx="1.4" fill="#F3E3E7" fill-opacity="0.5"/>
+  <rect x="35" y="47.8" width="4.4" height="4.7" rx="1.5" fill="#F3E3E7" fill-opacity="0.6"/>
+  <rect x="41.4" y="45.3" width="4.4" height="7.2" rx="1.5" fill="#F3E3E7" fill-opacity="0.82"/>
+  <rect x="47.8" y="42.8" width="4.4" height="9.7" rx="1.5" fill="#FFFFFF"/>
+</svg>
