@@ -391,6 +391,7 @@ async function ensureUserProfile(
 
 export interface SyncCallbacks {
   onStatus?: (msg: string, tone: 'ok' | 'sync' | 'warn') => void;
+  onProfileUpdate?: (profile: UserProfileRecord) => void;
   onFinance?: (items: Record<string, unknown>[]) => void;
   onBudgets?: (items: Record<string, unknown>[]) => void;
   onProposals?: (items: Record<string, unknown>[]) => void;
@@ -410,6 +411,7 @@ function canReadAllBranches(profile: UserProfileRecord | null): boolean {
     isBootstrappedAdminEmail(profile.email) ||
     profile.roleFinal === 'Administrator' ||
     profile.roleFinal === 'Manajemen' ||
+    isFinanceManajemenProfile(profile) ||
     (profile.divisi === 'Keuangan' && profile.cabang === 'Semua Cabang')
   );
 }
@@ -430,22 +432,43 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
 
   const allBranches = canReadAllBranches(profile);
   const canSeeFinance = canViewFinanceReport(profile);
-  const branchScope = (extra?: QueryConstraint[]): QueryConstraint[] => {
+  const branchScope = (extra?: QueryConstraint[], maxDocs = 200): QueryConstraint[] => {
     const arr: QueryConstraint[] = [];
     if (!allBranches) {
       arr.push(where('Cabang', '==', profile.cabang));
     }
     if (extra) arr.push(...extra);
-    arr.push(limit(200));
+    arr.push(limit(maxDocs));
     return arr;
   };
 
   callbacks.onStatus?.('Terhubung Cloud Real-Time', 'ok');
 
+  // 0. Sinkronkan profil akun sendiri secara real-time agar perubahan divisi/role langsung aktif
+  try {
+    activeUnsubs.push(
+      onSnapshot(
+        doc(db, 'userProfiles', profile.uid),
+        (snap) => {
+          if (snap.exists()) {
+            const fresh = snap.data() as UserProfileRecord;
+            currentProfile = fresh;
+            callbacks.onProfileUpdate?.(fresh);
+          }
+        },
+        () => {
+          // ignore transient listener error
+        },
+      ),
+    );
+  } catch {
+    // ignore
+  }
+
   // 1. financeRecords (khusus Manajer & Administrator)
   if (canSeeFinance) {
     try {
-      const qFin = query(collection(db, 'financeRecords'), ...branchScope());
+      const qFin = query(collection(db, 'financeRecords'), ...branchScope(undefined, 600));
       activeUnsubs.push(
         onSnapshot(
           qFin,
@@ -466,9 +489,9 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
     callbacks.onFinance?.([]);
   }
 
-  // 2. budgetTargets
+  // 2. budgetTargets (9 cabang x 4 pos x 12 bulan x multi-tahun -> bounded limit 1500)
   try {
-    const qBgt = query(collection(db, 'budgetTargets'), ...branchScope());
+    const qBgt = query(collection(db, 'budgetTargets'), ...branchScope(undefined, 1500));
     activeUnsubs.push(
       onSnapshot(
         qBgt,
@@ -711,7 +734,11 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
 }
 
 function isFinanceManajemenProfile(profile: UserProfileRecord | null): boolean {
-  return Boolean(profile && profile.divisi === 'Keuangan' && profile.roleFinal === 'Manajemen');
+  return Boolean(
+    profile
+      && profile.divisi === 'Keuangan'
+      && (profile.roleFinal === 'Manajemen' || profile.subDivisi === 'Manajer Keuangan'),
+  );
 }
 
 function isRabApproverProfile(profile: UserProfileRecord | null): boolean {
@@ -723,9 +750,24 @@ function normalizePeriodeYYYYMM(rawPeriode: unknown, tahun: number, bulan: numbe
   return /^[0-9]{4}-[0-9]{2}$/.test(s) ? s : safePeriod(tahun, bulan);
 }
 
+async function getDocFresh(ref: ReturnType<typeof doc>) {
+  try {
+    return await getDocFromServer(ref);
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    if (code === 'unavailable' || msg.includes('offline') || msg.includes('Failed to get document from server')) {
+      return await getDoc(ref);
+    }
+    throw err;
+  }
+}
+
 async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const cabang = clip(raw.Cabang || 'Bogor', 60);
   const tahun = safeInt(raw.Tahun, 2020, 2100, new Date().getFullYear());
   const bulan = safeInt(raw.Bulan, 0, 12, 0);
@@ -742,10 +784,16 @@ async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> 
   const catatan = clip(raw.Catatan ?? raw.Catatan_Analisa, 500);
   const rekomendasi = clip(raw.Rekomendasi, 500);
   const path = `financeRecords/${recordId}`;
+  const ref = doc(db, 'financeRecords', recordId);
+  let existsOnServer = false;
   try {
-    const ref = doc(db, 'financeRecords', recordId);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
+    const snap = await getDocFresh(ref);
+    existsOnServer = snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+  try {
+    if (existsOnServer) {
       await updateDoc(ref, {
         Periode: periode,
         Tahun: tahun,
@@ -763,7 +811,7 @@ async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> 
         Status_Closing: statusClosing,
         Catatan: catatan,
         Rekomendasi: rekomendasi,
-        updatedBy: clip(currentProfile.namaLengkap || 'Admin', 120),
+        updatedBy: clip(currentProfile.namaLengkap, 120) || 'Admin',
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -786,19 +834,21 @@ async function upsertFinanceRecord(raw: Record<string, unknown>): Promise<void> 
         Catatan: catatan,
         Rekomendasi: rekomendasi,
         ownerId: uid,
-        updatedBy: clip(currentProfile.namaLengkap || 'Admin', 120),
+        updatedBy: clip(currentProfile.namaLengkap, 120) || 'Admin',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, existsOnServer ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
 async function upsertBudgetTarget(raw: Record<string, unknown>): Promise<void> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const cabang = clip(raw.Cabang || 'Bogor', 60);
   const tahun = safeInt(raw.Tahun, 2020, 2100, new Date().getFullYear());
   const bulan = safeInt(raw.Bulan, 0, 12, 0);
@@ -807,10 +857,16 @@ async function upsertBudgetTarget(raw: Record<string, unknown>): Promise<void> {
   const periode = normalizePeriodeYYYYMM(raw.Periode, tahun, bulan);
   const nominal = safeNum(raw.Nominal ?? raw.Pagu ?? raw.Pagu_Awal ?? raw.Anggaran, 0);
   const path = `budgetTargets/${recordId}`;
+  const ref = doc(db, 'budgetTargets', recordId);
+  let existsOnServer = false;
   try {
-    const ref = doc(db, 'budgetTargets', recordId);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
+    const snap = await getDocFresh(ref);
+    existsOnServer = snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+  try {
+    if (existsOnServer) {
       await updateDoc(ref, {
         Periode: periode,
         Tahun: tahun,
@@ -819,7 +875,7 @@ async function upsertBudgetTarget(raw: Record<string, unknown>): Promise<void> {
         Pos_Anggaran: pos,
         Nominal: nominal,
         Pagu: nominal,
-        updatedBy: clip(currentProfile.namaLengkap || 'Admin', 120),
+        updatedBy: clip(currentProfile.namaLengkap, 120) || 'Admin',
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -833,13 +889,13 @@ async function upsertBudgetTarget(raw: Record<string, unknown>): Promise<void> {
         Nominal: nominal,
         Pagu: nominal,
         ownerId: uid,
-        updatedBy: clip(currentProfile.namaLengkap || 'Admin', 120),
+        updatedBy: clip(currentProfile.namaLengkap, 120) || 'Admin',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, existsOnServer ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -881,7 +937,7 @@ async function upsertProposal(raw: Record<string, unknown>): Promise<void> {
   const path = `rabProposals/${id}`;
   try {
     const ref = doc(db, 'rabProposals', id);
-    const snap = await getDoc(ref);
+    const snap = await getDocFresh(ref);
     const revMetaRaw = typeof raw.revisionMeta === 'string'
       ? raw.revisionMeta
       : (raw.revisionMeta && typeof raw.revisionMeta === 'object' ? JSON.stringify(raw.revisionMeta) : '');
@@ -974,7 +1030,7 @@ async function upsertSettlement(raw: Record<string, unknown>): Promise<void> {
   const path = `lpjSettlements/${id}`;
   try {
     const ref = doc(db, 'lpjSettlements', id);
-    const snap = await getDoc(ref);
+    const snap = await getDocFresh(ref);
     if (snap.exists()) {
       const existing = snap.data();
       if (existing.checkedKeuangan === true) return; // permanent lock
@@ -1209,7 +1265,7 @@ async function upsertRombonganRab(raw: Record<string, unknown>): Promise<void> {
   const path = `rombonganRabs/${id}`;
   try {
     const ref = doc(db, 'rombonganRabs', id);
-    const snap = await getDoc(ref);
+    const snap = await getDocFresh(ref);
     if (snap.exists()) {
       const existing = snap.data();
       const role = currentProfile.roleFinal;
@@ -1287,7 +1343,7 @@ async function upsertRombonganLpj(raw: Record<string, unknown>): Promise<void> {
   const path = `rombonganLpjs/${id}`;
   try {
     const ref = doc(db, 'rombonganLpjs', id);
-    const snap = await getDoc(ref);
+    const snap = await getDocFresh(ref);
     if (snap.exists()) {
       const existing = snap.data();
       if (existing.checkedKeuangan === true) return;
@@ -1671,6 +1727,12 @@ const kilcCloud = {
       if (!currentAuthUser.emailVerified) {
         currentProfile = null;
         return { needsVerification: true, email: cleanEmail, profile: null };
+      }
+      // Paksa refresh JWT agar klaim email_verified=true langsung terbaca oleh Firestore Rules
+      try {
+        await currentAuthUser.getIdToken(true);
+      } catch {
+        // non-fatal
       }
       const profile = await ensureUserProfile(currentAuthUser, 'Bogor');
       if (profile.statusAkun === 'Aktif') {

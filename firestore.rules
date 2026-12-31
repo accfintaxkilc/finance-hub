@@ -75,7 +75,7 @@ service cloud.firestore {
     }
 
     function isFinanceManajemen() {
-      return isKeuangan() && isManajemen();
+      return isKeuangan() && (myProfile().roleFinal == 'Manajemen' || myProfile().subDivisi == 'Manajer Keuangan');
     }
 
     function isRabApproverManajemen() {
@@ -83,7 +83,7 @@ service cloud.firestore {
     }
 
     function canAccessAllBranches() {
-      return isAdmin() || isManajemen() || (isKeuangan() && myProfile().cabang == 'Semua Cabang');
+      return isAdmin() || isManajemen() || isFinanceManajemen() || (isKeuangan() && myProfile().cabang == 'Semua Cabang');
     }
 
     function canViewFinanceReport() {
@@ -431,7 +431,7 @@ service cloud.firestore {
 
     // ---------- /financeRecords/{recordId} ----------
     match /financeRecords/{recordId} {
-      allow get: if isValidId(recordId) && canViewFinanceReport() && isBranchMatch(existing().Cabang);
+      allow get: if isValidId(recordId) && canViewFinanceReport() && (resource == null || isBranchMatch(existing().Cabang));
       allow list: if canViewFinanceReport() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
       allow create: if (isAdmin() || isFinanceManajemen())
@@ -456,7 +456,7 @@ service cloud.firestore {
 
     // ---------- /budgetTargets/{targetId} ----------
     match /budgetTargets/{targetId} {
-      allow get: if isActiveUser() && isValidId(targetId) && isBranchMatch(existing().Cabang);
+      allow get: if isActiveUser() && isValidId(targetId) && (resource == null || isBranchMatch(existing().Cabang));
       allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
       allow create: if (isAdmin() || isFinanceManajemen())
@@ -481,7 +481,7 @@ service cloud.firestore {
 
     // ---------- /rabProposals/{proposalId} ----------
     match /rabProposals/{proposalId} {
-      allow get: if isActiveUser() && isValidId(proposalId) && isBranchMatch(existing().Cabang);
+      allow get: if isActiveUser() && isValidId(proposalId) && (resource == null || isBranchMatch(existing().Cabang));
       allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
       allow create: if isActiveUser()
@@ -518,7 +518,7 @@ service cloud.firestore {
 
     // ---------- /lpjSettlements/{settlementId} ----------
     match /lpjSettlements/{settlementId} {
-      allow get: if isActiveUser() && isValidId(settlementId) && isBranchMatch(existing().Cabang);
+      allow get: if isActiveUser() && isValidId(settlementId) && (resource == null || isBranchMatch(existing().Cabang));
       allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
       allow create: if isActiveUser()
@@ -555,7 +555,7 @@ service cloud.firestore {
 
     // ---------- /docParafs/{parafId} (Sequential 5-Party Signatures) ----------
     match /docParafs/{parafId} {
-      allow get: if isActiveUser() && isValidId(parafId) && isBranchMatch(existing().Cabang);
+      allow get: if isActiveUser() && isValidId(parafId) && (resource == null || isBranchMatch(existing().Cabang));
       allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
       allow create: if isActiveUser()
@@ -665,7 +665,7 @@ service cloud.firestore {
     match /notifications/{notifId} {
       allow get: if isActiveUser()
         && isValidId(notifId)
-        && (canAccessAllBranches() || existing().cabang == myProfile().cabang || existing().cabang == 'Semua Cabang');
+        && (resource == null || canAccessAllBranches() || existing().cabang == myProfile().cabang || existing().cabang == 'Semua Cabang');
       allow list: if isActiveUser()
         && (canAccessAllBranches() || resource.data.cabang == myProfile().cabang || resource.data.cabang == 'Semua Cabang');
       allow create: if isActiveUser()
@@ -680,7 +680,7 @@ service cloud.firestore {
 
     // ---------- /rombonganRabs/{docId} ----------
     match /rombonganRabs/{docId} {
-      allow get: if isActiveUser() && isValidId(docId) && isBranchMatch(existing().Cabang);
+      allow get: if isActiveUser() && isValidId(docId) && (resource == null || isBranchMatch(existing().Cabang));
       allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
       allow create: if isActiveUser()
@@ -715,7 +715,7 @@ service cloud.firestore {
 
     // ---------- /rombonganLpjs/{docId} ----------
     match /rombonganLpjs/{docId} {
-      allow get: if isActiveUser() && isValidId(docId) && isBranchMatch(existing().Cabang);
+      allow get: if isActiveUser() && isValidId(docId) && (resource == null || isBranchMatch(existing().Cabang));
       allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
 
       allow create: if isActiveUser()

@@ -5402,7 +5402,8 @@
       if (!user) return false;
       const role = String(user.role || user.roleFinal || "").trim();
       const div = String(user.divisi || "").trim();
-      return div === "Keuangan" && role === "Manajemen";
+      const sub = String(user.subDivisi || "").trim();
+      return div === "Keuangan" && (role === "Manajemen" || sub === "Manajer Keuangan");
     }
 
     function canManageStaffAvailability(user = state.user) {
@@ -5602,6 +5603,22 @@
       }
     }
 
+    function formatCloudSaveError(err, fallbackMsg) {
+      const raw = err instanceof Error ? err.message : String(err || "");
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.error) {
+          const op = parsed.operationType ? ` [${parsed.operationType}]` : "";
+          if (/permission|insufficient/i.test(parsed.error)) {
+            return `${fallbackMsg} Izin ditolak${op}. Pastikan Divisi Keuangan (Role Manajemen / Administrator) & email sudah terverifikasi.`;
+          }
+          return `${fallbackMsg}${op}: ${parsed.error}`;
+        }
+      } catch {}
+      if (raw && raw.length < 180) return `${fallbackMsg} (${raw})`;
+      return fallbackMsg;
+    }
+
     function activateCloudSyncForProfile(profile) {
       if (!window.KILC_CLOUD || !profile || profile.statusAkun !== "Aktif") return;
       window.KILC_CLOUD.startRealtimeSync(profile, {
@@ -5611,6 +5628,47 @@
             badge.classList.remove("hidden");
             badge.textContent = tone === "ok" ? "Cloud Live" : (tone === "warn" ? "Cloud Terbatas" : "Sinkron...");
             badge.title = msg;
+          }
+        },
+        onProfileUpdate: (fresh) => {
+          if (!state.user || !fresh || fresh.uid !== state.user.uid) return;
+          const prevKey = `${state.user.divisi}|${state.user.subDivisi}|${state.user.role}|${state.user.cabang}`;
+          state.user = {
+            ...state.user,
+            namaLengkap: fresh.namaLengkap || state.user.namaLengkap,
+            nik: fresh.nik || state.user.nik,
+            divisi: fresh.divisi || state.user.divisi,
+            subDivisi: fresh.subDivisi || "",
+            role: fresh.roleFinal || state.user.role,
+            cabang: fresh.cabang || state.user.cabang,
+            defaultBankName: fresh.defaultBankName || "",
+            defaultBankAccount: fresh.defaultBankAccount || "",
+            defaultBankHolder: fresh.defaultBankHolder || "",
+            digitalSignature: fresh.digitalSignature || ""
+          };
+          const nextKey = `${state.user.divisi}|${state.user.subDivisi}|${state.user.role}|${state.user.cabang}`;
+          if (prevKey !== nextKey) {
+            const u = state.user;
+            const divLabel = u.divisi === "Komersil" ? "Komersial" : (u.divisi || "Keuangan");
+            const roleLabel = u.subDivisi ? `${u.role} • ${u.subDivisi}` : (u.role === "Cabang" ? "Staf Cabang" : u.role);
+            const navDiv = document.getElementById("navUserDivisi");
+            const navRole = document.getElementById("navUserRole");
+            if (navDiv) navDiv.textContent = divLabel;
+            if (navRole) navRole.textContent = roleLabel;
+            const canEditMasterFinance = (u.role === "Administrator" || isFinanceManajemenUser(u));
+            document.getElementById("btnEditFinance")?.classList.toggle("hidden", !(canEditMasterFinance && canViewFinanceReport(u)));
+            document.getElementById("btnEditBudget")?.classList.toggle("hidden", !canEditMasterFinance);
+            document.getElementById("btnQuickAddBudgetMonth")?.classList.toggle("hidden", !canEditMasterFinance);
+            configureAdminSubTabsForUser(u);
+            const allowedTabs = getAllowedMainTabs();
+            ["launcher", "finance", "budget", "rombongan", "tax", "compliance", "admin"].forEach(t => {
+              const el = document.getElementById(`mainTab-${t}`);
+              if (!el) return;
+              const ok = allowedTabs.includes(t);
+              el.classList.toggle("hidden", !ok);
+              if (t === "admin") el.classList.toggle("flex", ok);
+            });
+            refreshAllActiveViewsFromCloud();
           }
         },
         onFinance: (items) => {
@@ -7213,6 +7271,9 @@
       const totalPendapatan = Number(record.Pendapatan_Reguler || 0) + Number(record.Pendapatan_Rombongan || 0);
       const totalBeban = Number(record.Total_Beban || 0);
 
+      const existingFin = state.financeData.find(r => r.Cabang === record.Cabang && Number(r.Bulan) === m && Number(r.Tahun) === y);
+      if (existingFin?.recordId) record.recordId = existingFin.recordId;
+
       if (isCloudLive()) {
         try {
           await window.KILC_CLOUD.upsertFinanceRecord({
@@ -7226,7 +7287,7 @@
           });
         } catch (err) {
           console.error("saveFinanceRecord error:", err);
-          return showToast("Gagal menyimpan data keuangan ke Firebase. Periksa koneksi & hak akses akun.", "error");
+          return showToast(formatCloudSaveError(err, "Gagal menyimpan data keuangan ke Firebase."), "error");
         }
       } else if (IS_DEMO_MODE) {
         const dIdx = DEMO_FINANCE.findIndex(r => r.Cabang === record.Cabang && Number(r.Bulan) === m && Number(r.Tahun) === y);
@@ -8399,6 +8460,8 @@
       if (isCloudLive()) {
         try {
           for (const record of recordsToSave) {
+            const existingBgt = state.budgetData.find(b => b.Cabang === record.Cabang && b.Pos_Anggaran === record.Pos_Anggaran && Number(b.Bulan) === m && Number(b.Tahun) === y);
+            if (existingBgt?.recordId) record.recordId = existingBgt.recordId;
             await window.KILC_CLOUD.upsertBudgetTarget({
               ...record,
               Nominal: Number(record.Pagu_Awal || 0),
@@ -8407,7 +8470,7 @@
           }
         } catch (err) {
           console.error("saveBudgetRecord error:", err);
-          return showToast("Gagal menyimpan anggaran ke Firebase. Periksa koneksi & hak akses akun.", "error");
+          return showToast(formatCloudSaveError(err, "Gagal menyimpan anggaran ke Firebase."), "error");
         }
       } else if (IS_DEMO_MODE) {
         recordsToSave.forEach(record => {
