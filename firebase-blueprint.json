@@ -1,0 +1,320 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with role-based access control and branch assignment. Contains PII (email) restricted to owner and Administrator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "namaLengkap": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nik": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "divisi": { "type": "string", "enum": ["Keuangan", "BOT", "Komersil", "Cabang"] },
+        "subDivisi": { "type": "string", "maxLength": 60 },
+        "roleFinal": { "type": "string", "enum": ["Administrator", "Manajemen", "Kepala Cabang", "Staf Cabang"] },
+        "cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "statusAkun": { "type": "string", "enum": ["Aktif", "Menunggu", "Nonaktif"] },
+        "defaultBankName": { "type": "string", "maxLength": 80 },
+        "defaultBankAccount": { "type": "string", "maxLength": 60 },
+        "defaultBankHolder": { "type": "string", "maxLength": 120 },
+        "digitalSignature": { "type": "string", "maxLength": 24000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "namaLengkap", "nik", "divisi", "subDivisi", "roleFinal", "cabang", "statusAkun", "createdAt", "updatedAt"]
+    },
+    "FinanceRecord": {
+      "title": "FinanceRecord",
+      "description": "Monthly financial performance record per branch (revenue, expenses, profit, BEP, tax).",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "Periode": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "Tahun": { "type": "integer" },
+        "Bulan": { "type": "integer" },
+        "Cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "Pendapatan": { "type": "number" },
+        "Beban": { "type": "number" },
+        "Laba": { "type": "number" },
+        "BEP": { "type": "number" },
+        "Pajak": { "type": "number" },
+        "Catatan": { "type": "string", "maxLength": 500 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "Periode", "Tahun", "Bulan", "Cabang", "Pendapatan", "Beban", "ownerId", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "BudgetTarget": {
+      "title": "BudgetTarget",
+      "description": "Monthly budget allocation ceiling per branch and category (Operasional, Member, Inventaris, Marketing).",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "Periode": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "Tahun": { "type": "integer" },
+        "Bulan": { "type": "integer" },
+        "Cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "Pos_Anggaran": { "type": "string", "enum": ["Operasional", "Member", "Inventaris", "Marketing"] },
+        "Nominal": { "type": "number" },
+        "Pagu": { "type": "number" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "Tahun", "Bulan", "Cabang", "Pos_Anggaran", "ownerId", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "RabProposal": {
+      "title": "RabProposal",
+      "description": "Single line item belonging to a branch RAB budget proposal document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rabNo": { "type": "string", "minLength": 5, "maxLength": 100 },
+        "Cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "Tahun": { "type": "integer" },
+        "Bulan": { "type": "integer" },
+        "Pos_Anggaran": { "type": "string", "enum": ["Operasional", "Member", "Inventaris", "Marketing"] },
+        "docPos": { "type": "string", "enum": ["Operasional", "Member", "Inventaris", "Marketing"] },
+        "isListrikMember": { "type": "boolean" },
+        "deskripsi": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "qty": { "type": "number" },
+        "harga": { "type": "number" },
+        "pic": { "type": "string", "maxLength": 120 },
+        "vendor": { "type": "string", "maxLength": 160 },
+        "itemNote": { "type": "string", "maxLength": 500 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "catatanMgmt": { "type": "string", "maxLength": 500 },
+        "revisionMeta": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Pending", "Submit", "Approved", "Revision"] },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "bankAccount": { "type": "string", "maxLength": 60 },
+        "bankHolder": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rabNo", "Cabang", "Tahun", "Bulan", "Pos_Anggaran", "docPos", "deskripsi", "qty", "harga", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "LpjSettlement": {
+      "title": "LpjSettlement",
+      "description": "Single realization line item for an LPJ settlement synced with a branch RAB proposal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lpjNo": { "type": "string", "minLength": 5, "maxLength": 100 },
+        "rabNo": { "type": "string", "maxLength": 100 },
+        "Cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "Tahun": { "type": "integer" },
+        "Bulan": { "type": "integer" },
+        "Pos_Anggaran": { "type": "string", "enum": ["Operasional", "Member", "Inventaris", "Marketing"] },
+        "docPos": { "type": "string", "enum": ["Operasional", "Member", "Inventaris", "Marketing"] },
+        "isListrikMember": { "type": "boolean" },
+        "deskripsi": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "qty": { "type": "number" },
+        "harga": { "type": "number" },
+        "pic": { "type": "string", "maxLength": 120 },
+        "vendor": { "type": "string", "maxLength": 160 },
+        "buktiUrl": { "type": "string", "maxLength": 600 },
+        "checkedKeuangan": { "type": "boolean" },
+        "catatanKeuangan": { "type": "string", "maxLength": 500 },
+        "lockedBy": { "type": "string", "maxLength": 120 },
+        "lockedAt": { "type": "string", "maxLength": 60 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lpjNo", "Cabang", "Tahun", "Bulan", "Pos_Anggaran", "docPos", "deskripsi", "qty", "harga", "checkedKeuangan", "ownerId", "createdAt", "updatedAt"]
+    },
+    "DocParaf": {
+      "title": "DocParaf",
+      "description": "5-party sequential automatic signature state for a single RAB or LPJ document.",
+      "type": "object",
+      "properties": {
+        "parafId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docNo": { "type": "string", "minLength": 5, "maxLength": 100 },
+        "docPos": { "type": "string", "enum": ["Operasional", "Member", "Inventaris", "Marketing", "ALL"] },
+        "Cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "pic": { "type": "object" },
+        "kacab": { "type": "object" },
+        "bot": { "type": "object" },
+        "komersil": { "type": "object" },
+        "dirut": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parafId", "docNo", "docPos", "Cabang", "updatedAt"]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Shared operational configuration document (apps launcher, division broadcasts, compliance checklist defaults, staff availability).",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "enum": ["apps", "broadcasts", "complianceItems", "staffAvailability", "branchBep"] },
+        "payload": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "payload", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail record capturing login, approval, lock, and budget events.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "activity": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["Berhasil", "Peringatan", "Ditolak"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "role", "activity", "status", "createdAt"]
+    },
+    "ActivityNotification": {
+      "title": "ActivityNotification",
+      "description": "Immutable real-time activity notification routed by budget category and branch to relevant Finance Hub users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "category": { "type": "string", "enum": ["rab", "lpj", "budget", "finance", "signature", "warning"] },
+        "docPos": { "type": "string", "enum": ["Operasional", "Member", "Inventaris", "Marketing", "ALL"] },
+        "cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetRoles": { "type": "array", "items": { "type": "string" } },
+        "targetSubs": { "type": "array", "items": { "type": "string" } },
+        "targetTab": { "type": "string", "maxLength": 40 },
+        "targetSubTab": { "type": "string", "maxLength": 40 },
+        "refDocNo": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "category", "docPos", "cabang", "targetRoles", "targetSubs", "targetTab", "targetSubTab", "refDocNo", "actorUid", "actorName", "createdAtMs", "createdAt"]
+    },
+    "RombonganRab": {
+      "title": "RombonganRab",
+      "description": "Group program (Rombongan) RAB proposal per branch with participant counts, facilities, revenue, costs, profit margin, and management approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rabNo": { "type": "string", "minLength": 5, "maxLength": 100 },
+        "Cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "Tahun": { "type": "integer" },
+        "Bulan": { "type": "integer" },
+        "tipeRo": { "type": "string", "maxLength": 60 },
+        "program": { "type": "string", "maxLength": 80 },
+        "paket": { "type": "string", "maxLength": 40 },
+        "namaLembaga": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "periodeMulai": { "type": "string", "maxLength": 20 },
+        "periodeAkhir": { "type": "string", "maxLength": 20 },
+        "dpDate": { "type": "string", "maxLength": 20 },
+        "dpNominal": { "type": "number" },
+        "pelunasanDate": { "type": "string", "maxLength": 20 },
+        "pelunasanNominal": { "type": "number" },
+        "rekeningBayar": { "type": "string", "maxLength": 180 },
+        "picRo": { "type": "string", "maxLength": 120 },
+        "totalRo": { "type": "integer" },
+        "totalBr": { "type": "integer" },
+        "totalPendapatan": { "type": "number" },
+        "totalAnggaran": { "type": "number" },
+        "estimasiLaba": { "type": "number" },
+        "marginPct": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Submit", "Approved", "Revision"] },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "catatanMgmt": { "type": "string", "maxLength": 500 },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "bankAccount": { "type": "string", "maxLength": 60 },
+        "bankHolder": { "type": "string", "maxLength": 120 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 18000 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rabNo", "Cabang", "Tahun", "Bulan", "tipeRo", "program", "paket", "namaLembaga", "periodeMulai", "periodeAkhir", "dpDate", "dpNominal", "pelunasanDate", "pelunasanNominal", "rekeningBayar", "picRo", "totalRo", "totalBr", "totalPendapatan", "totalAnggaran", "estimasiLaba", "marginPct", "status", "catatan", "catatanMgmt", "bankName", "bankAccount", "bankHolder", "payloadJson", "ownerId", "createdAt", "updatedAt"]
+    },
+    "RombonganLpj": {
+      "title": "RombonganLpj",
+      "description": "Group program (Rombongan) LPJ realization linked to an existing RAB Rombongan with actual revenue, costs, proof links, and finance lock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lpjNo": { "type": "string", "minLength": 5, "maxLength": 100 },
+        "rabNo": { "type": "string", "minLength": 5, "maxLength": 100 },
+        "Cabang": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "Tahun": { "type": "integer" },
+        "Bulan": { "type": "integer" },
+        "namaLembaga": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "periodeMulai": { "type": "string", "maxLength": 20 },
+        "periodeAkhir": { "type": "string", "maxLength": 20 },
+        "picRo": { "type": "string", "maxLength": 120 },
+        "totalPendapatan": { "type": "number" },
+        "totalBiaya": { "type": "number" },
+        "realisasiLaba": { "type": "number" },
+        "marginPct": { "type": "number" },
+        "rabTotalPendapatan": { "type": "number" },
+        "rabTotalAnggaran": { "type": "number" },
+        "buktiUrl": { "type": "string", "maxLength": 600 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "catatanKeuangan": { "type": "string", "maxLength": 500 },
+        "checkedKeuangan": { "type": "boolean" },
+        "lockedBy": { "type": "string", "maxLength": 120 },
+        "lockedAt": { "type": "string", "maxLength": 60 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 18000 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lpjNo", "rabNo", "Cabang", "Tahun", "Bulan", "namaLembaga", "periodeMulai", "periodeAkhir", "picRo", "totalPendapatan", "totalBiaya", "realisasiLaba", "marginPct", "rabTotalPendapatan", "rabTotalAnggaran", "buktiUrl", "catatan", "catatanKeuangan", "checkedKeuangan", "lockedBy", "lockedAt", "payloadJson", "ownerId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/userProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated Google user profiles containing PII (email) and RBAC role assignment."
+    },
+    "/financeRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/FinanceRecord" },
+      "description": "Monthly financial summary records synced across branches."
+    },
+    "/budgetTargets/{targetId}": {
+      "schema": { "$ref": "#/entities/BudgetTarget" },
+      "description": "Monthly budget ceiling allocations per branch and category."
+    },
+    "/rabProposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/RabProposal" },
+      "description": "Branch RAB proposal line items."
+    },
+    "/lpjSettlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/LpjSettlement" },
+      "description": "Branch LPJ realization line items with permanent Keuangan lock."
+    },
+    "/docParafs/{parafId}": {
+      "schema": { "$ref": "#/entities/DocParaf" },
+      "description": "5-party sequential automatic signature documents keyed by sanitized docNo."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSetting" },
+      "description": "Shared operational app settings managed by Administrator."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only activity log entries."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/ActivityNotification" },
+      "description": "Immutable append-only real-time activity notifications routed by budget category and branch."
+    },
+    "/rombonganRabs/{docId}": {
+      "schema": { "$ref": "#/entities/RombonganRab" },
+      "description": "Branch RAB Rombongan proposals synced across branches for management approval."
+    },
+    "/rombonganLpjs/{docId}": {
+      "schema": { "$ref": "#/entities/RombonganLpj" },
+      "description": "Branch LPJ Rombongan realizations linked to RAB Rombongan documents."
+    }
+  }
+}

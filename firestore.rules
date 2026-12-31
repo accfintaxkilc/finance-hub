@@ -1,0 +1,736 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Hardened Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(val) {
+      return isValidString(val, 3, 160) && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidPos(val) {
+      return val in ['Operasional', 'Member', 'Inventaris', 'Marketing'];
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'lcfinanceparekediri@gmail.com';
+    }
+
+    function userProfilePath(uid) {
+      return /databases/$(database)/documents/userProfiles/$(uid);
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(userProfilePath(request.auth.uid));
+    }
+
+    function myProfile() {
+      return get(userProfilePath(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isBootstrappedAdmin() || (hasProfile() && myProfile().statusAkun == 'Aktif');
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (hasProfile() && myProfile().statusAkun == 'Aktif' && myProfile().roleFinal == 'Administrator');
+    }
+
+    function isManajemen() {
+      return hasProfile() && myProfile().statusAkun == 'Aktif' && myProfile().roleFinal == 'Manajemen';
+    }
+
+    function isKepalaCabang() {
+      return hasProfile() && myProfile().statusAkun == 'Aktif' && myProfile().roleFinal == 'Kepala Cabang';
+    }
+
+    function isKeuangan() {
+      return hasProfile() && myProfile().statusAkun == 'Aktif' && myProfile().divisi == 'Keuangan';
+    }
+
+    function canAccessAllBranches() {
+      return isAdmin() || isManajemen() || (isKeuangan() && myProfile().cabang == 'Semua Cabang');
+    }
+
+    function canViewFinanceReport() {
+      return isAdmin()
+        || isKeuangan()
+        || isKepalaCabang()
+        || (hasProfile() && myProfile().statusAkun == 'Aktif' && myProfile().subDivisi in ['Manajer BOT', 'Manajer Komersial', 'Manajer Keuangan']);
+    }
+
+    function isBranchMatch(cabang) {
+      return canAccessAllBranches() || (isActiveUser() && hasProfile() && myProfile().cabang == cabang);
+    }
+
+    function isStaffAllowedForPos(sub, docPos) {
+      return (docPos == 'Marketing' && (sub == 'Marketing-Komersial' || sub == 'Selling-Komersial'))
+        || (docPos == 'Inventaris' && sub == 'GA-BOT')
+        || (docPos == 'Member' && sub == 'Edukasi-BOT')
+        || (docPos == 'Operasional' && (sub == 'GA-BOT' || sub == 'HR-BOT'));
+    }
+
+    function isMgrAllowedForPos(sub, docPos) {
+      return (docPos == 'Marketing' && sub == 'Manajer Komersial')
+        || (docPos != 'Marketing' && sub == 'Manajer BOT');
+    }
+
+    function isRabStaffAllowedForPos(sub, docPos) {
+      return (docPos == 'Marketing' && sub == 'Marketing-Komersial')
+        || (docPos == 'Inventaris' && sub == 'GA-BOT')
+        || (docPos == 'Member' && sub == 'Edukasi-BOT')
+        || (docPos == 'Operasional' && sub == 'GA-BOT');
+    }
+
+    function isLpjDocNo(docNo) {
+      return docNo.matches('.*/LPJ-.*');
+    }
+
+    function isRoRabDocNo(docNo) {
+      return docNo.upper().matches('.*/RAB-(RO|GOES|GOTO|ODV|GOES TO)/.*');
+    }
+
+    function isStafKeuangan() {
+      return isKeuangan() && myProfile().roleFinal != 'Manajemen' && myProfile().subDivisi != 'Manajer Keuangan';
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidSignatureDataUrl(val) {
+      return val is string
+        && val.size() <= 24000
+        && (val == '' || val.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['uid', 'email', 'namaLengkap', 'nik', 'divisi', 'subDivisi', 'roleFinal', 'cabang', 'statusAkun', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'namaLengkap', 'nik', 'divisi', 'subDivisi', 'roleFinal', 'cabang', 'statusAkun', 'defaultBankName', 'defaultBankAccount', 'defaultBankHolder', 'digitalSignature', 'createdAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && isValidEmail(d.email)
+        && isValidString(d.namaLengkap, 1, 120)
+        && isValidString(d.nik, 1, 40)
+        && d.divisi in ['Keuangan', 'BOT', 'Komersil', 'Cabang']
+        && isValidString(d.subDivisi, 0, 60)
+        && d.roleFinal in ['Administrator', 'Manajemen', 'Kepala Cabang', 'Staf Cabang']
+        && isValidString(d.cabang, 1, 60)
+        && d.statusAkun in ['Aktif', 'Menunggu', 'Nonaktif']
+        && (!('defaultBankName' in d) || isValidString(d.defaultBankName, 0, 80))
+        && (!('defaultBankAccount' in d) || isValidString(d.defaultBankAccount, 0, 60))
+        && (!('defaultBankHolder' in d) || isValidString(d.defaultBankHolder, 0, 120))
+        && (!('digitalSignature' in d) || isValidSignatureDataUrl(d.digitalSignature))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFinanceRecord(d) {
+      return d.keys().hasAll(['recordId', 'Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Beban', 'Laba', 'BEP', 'Pajak', 'Catatan', 'ownerId', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['recordId', 'Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Beban', 'Laba', 'BEP', 'Pajak', 'Catatan', 'ownerId', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(d.recordId)
+        && isValidString(d.Periode, 7, 7)
+        && d.Periode.matches('^[0-9]{4}-[0-9]{2}$')
+        && d.Tahun is int && d.Tahun >= 2020 && d.Tahun <= 2100
+        && d.Bulan is int && d.Bulan >= 0 && d.Bulan <= 12
+        && isValidString(d.Cabang, 1, 60)
+        && d.Pendapatan is number && d.Pendapatan >= 0
+        && d.Beban is number && d.Beban >= 0
+        && d.Laba is number
+        && d.BEP is number && d.BEP >= 0
+        && d.Pajak is number && d.Pajak >= 0
+        && isValidString(d.Catatan, 0, 500)
+        && isValidId(d.ownerId)
+        && isValidString(d.updatedBy, 1, 120)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBudgetTarget(d) {
+      return d.keys().hasAll(['recordId', 'Periode', 'Tahun', 'Bulan', 'Cabang', 'Pos_Anggaran', 'Nominal', 'Pagu', 'ownerId', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['recordId', 'Periode', 'Tahun', 'Bulan', 'Cabang', 'Pos_Anggaran', 'Nominal', 'Pagu', 'ownerId', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(d.recordId)
+        && isValidString(d.Periode, 7, 7)
+        && d.Periode.matches('^[0-9]{4}-[0-9]{2}$')
+        && d.Tahun is int && d.Tahun >= 2020 && d.Tahun <= 2100
+        && d.Bulan is int && d.Bulan >= 0 && d.Bulan <= 12
+        && isValidString(d.Cabang, 1, 60)
+        && isValidPos(d.Pos_Anggaran)
+        && d.Nominal is number && d.Nominal >= 0
+        && d.Pagu is number && d.Pagu >= 0
+        && isValidId(d.ownerId)
+        && isValidString(d.updatedBy, 1, 120)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidRabProposal(d) {
+      return d.keys().hasAll(['id', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'Pos_Anggaran', 'docPos', 'isListrikMember', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'catatan', 'status', 'bankName', 'bankAccount', 'bankHolder', 'ownerId', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'Pos_Anggaran', 'docPos', 'isListrikMember', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'itemNote', 'catatan', 'catatanMgmt', 'revisionMeta', 'status', 'bankName', 'bankAccount', 'bankHolder', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidString(d.rabNo, 5, 100)
+        && isValidString(d.Cabang, 1, 60)
+        && d.Tahun is int && d.Tahun >= 2020 && d.Tahun <= 2100
+        && d.Bulan is int && d.Bulan >= 0 && d.Bulan <= 12
+        && isValidPos(d.Pos_Anggaran)
+        && isValidPos(d.docPos)
+        && d.isListrikMember is bool
+        && isValidString(d.deskripsi, 1, 500)
+        && d.qty is number && d.qty > 0 && d.qty <= 1000000
+        && d.harga is number && d.harga >= 0 && d.harga <= 100000000000
+        && isValidString(d.pic, 0, 120)
+        && isValidString(d.vendor, 0, 160)
+        && (!('itemNote' in d) || isValidString(d.itemNote, 0, 500))
+        && isValidString(d.catatan, 0, 500)
+        && (!('catatanMgmt' in d) || isValidString(d.catatanMgmt, 0, 500))
+        && (!('revisionMeta' in d) || isValidString(d.revisionMeta, 0, 2000))
+        && d.status in ['Pending', 'Submit', 'Approved', 'Revision']
+        && isValidString(d.bankName, 0, 80)
+        && isValidString(d.bankAccount, 0, 60)
+        && isValidString(d.bankHolder, 0, 120)
+        && isValidId(d.ownerId)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidLpjSettlement(d) {
+      return d.keys().hasAll(['id', 'lpjNo', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'Pos_Anggaran', 'docPos', 'isListrikMember', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'buktiUrl', 'checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'ownerId', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'lpjNo', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'Pos_Anggaran', 'docPos', 'isListrikMember', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'buktiUrl', 'checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidString(d.lpjNo, 5, 100)
+        && isValidString(d.rabNo, 0, 100)
+        && isValidString(d.Cabang, 1, 60)
+        && d.Tahun is int && d.Tahun >= 2020 && d.Tahun <= 2100
+        && d.Bulan is int && d.Bulan >= 0 && d.Bulan <= 12
+        && isValidPos(d.Pos_Anggaran)
+        && isValidPos(d.docPos)
+        && d.isListrikMember is bool
+        && isValidString(d.deskripsi, 1, 500)
+        && d.qty is number && d.qty > 0 && d.qty <= 1000000
+        && d.harga is number && d.harga >= 0 && d.harga <= 100000000000
+        && isValidString(d.pic, 0, 120)
+        && isValidString(d.vendor, 0, 160)
+        && isValidString(d.buktiUrl, 0, 600)
+        && d.checkedKeuangan is bool
+        && isValidString(d.catatanKeuangan, 0, 500)
+        && isValidString(d.lockedBy, 0, 120)
+        && isValidString(d.lockedAt, 0, 60)
+        && isValidId(d.ownerId)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSigEntry(entry) {
+      return entry == null || (
+        entry is map
+        && entry.keys().hasAll(['name', 'nik', 'divisi', 'subDivisi', 'timestamp', 'auto'])
+        && entry.keys().hasOnly(['name', 'nik', 'divisi', 'subDivisi', 'timestamp', 'auto', 'signature'])
+        && isValidString(entry.name, 1, 120)
+        && isValidString(entry.nik, 1, 40)
+        && isValidString(entry.divisi, 1, 60)
+        && isValidString(entry.subDivisi, 0, 60)
+        && isValidString(entry.timestamp, 1, 60)
+        && entry.auto is bool
+        && (!('signature' in entry) || isValidSignatureDataUrl(entry.signature))
+      );
+    }
+
+    function isValidDocParaf(d) {
+      return d.keys().hasAll(['parafId', 'docNo', 'docPos', 'Cabang', 'pic', 'kacab', 'bot', 'komersil', 'dirut', 'updatedAt'])
+        && d.keys().hasOnly(['parafId', 'docNo', 'docPos', 'Cabang', 'pic', 'kacab', 'bot', 'komersil', 'dirut', 'updatedAt'])
+        && isValidId(d.parafId)
+        && isValidString(d.docNo, 5, 100)
+        && d.docPos in ['Operasional', 'Member', 'Inventaris', 'Marketing', 'ALL']
+        && isValidString(d.Cabang, 1, 60)
+        && isValidSigEntry(d.pic)
+        && isValidSigEntry(d.kacab)
+        && isValidSigEntry(d.bot)
+        && isValidSigEntry(d.komersil)
+        && isValidSigEntry(d.dirut)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAppSetting(d) {
+      return d.keys().hasAll(['settingId', 'payload', 'updatedBy', 'updatedAt'])
+        && d.keys().hasOnly(['settingId', 'payload', 'updatedBy', 'updatedAt'])
+        && d.settingId in ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep']
+        && d.payload is list
+        && d.payload.size() <= 200
+        && isValidId(d.updatedBy)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasAll(['actorUid', 'actorName', 'role', 'activity', 'status', 'createdAt'])
+        && d.keys().hasOnly(['actorUid', 'actorName', 'role', 'activity', 'status', 'createdAt'])
+        && isValidId(d.actorUid)
+        && isValidString(d.actorName, 1, 120)
+        && isValidString(d.role, 1, 80)
+        && isValidString(d.activity, 1, 300)
+        && d.status in ['Berhasil', 'Peringatan', 'Ditolak']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return d.keys().hasAll(['id', 'title', 'message', 'category', 'docPos', 'cabang', 'targetRoles', 'targetSubs', 'targetTab', 'targetSubTab', 'refDocNo', 'actorUid', 'actorName', 'createdAtMs', 'createdAt'])
+        && d.keys().hasOnly(['id', 'title', 'message', 'category', 'docPos', 'cabang', 'targetRoles', 'targetSubs', 'targetTab', 'targetSubTab', 'refDocNo', 'actorUid', 'actorName', 'createdAtMs', 'createdAt'])
+        && isValidId(d.id)
+        && isValidString(d.title, 1, 120)
+        && isValidString(d.message, 1, 400)
+        && d.category in ['rab', 'lpj', 'budget', 'finance', 'signature', 'warning']
+        && d.docPos in ['Operasional', 'Member', 'Inventaris', 'Marketing', 'ALL']
+        && isValidString(d.cabang, 1, 60)
+        && d.targetRoles is list && d.targetRoles.size() <= 10
+        && d.targetSubs is list && d.targetSubs.size() <= 10
+        && isValidString(d.targetTab, 0, 40)
+        && isValidString(d.targetSubTab, 0, 40)
+        && isValidString(d.refDocNo, 0, 100)
+        && isValidId(d.actorUid)
+        && isValidString(d.actorName, 1, 120)
+        && d.createdAtMs is int && d.createdAtMs > 0
+        && d.createdAt is timestamp;
+    }
+
+    function isValidRombonganRab(d) {
+      return d.keys().hasAll(['id', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'tipeRo', 'program', 'paket', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'dpDate', 'dpNominal', 'pelunasanDate', 'pelunasanNominal', 'rekeningBayar', 'picRo', 'totalRo', 'totalBr', 'totalPendapatan', 'totalAnggaran', 'estimasiLaba', 'marginPct', 'status', 'catatan', 'catatanMgmt', 'bankName', 'bankAccount', 'bankHolder', 'payloadJson', 'ownerId', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'tipeRo', 'program', 'paket', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'dpDate', 'dpNominal', 'pelunasanDate', 'pelunasanNominal', 'rekeningBayar', 'picRo', 'totalRo', 'totalBr', 'totalPendapatan', 'totalAnggaran', 'estimasiLaba', 'marginPct', 'status', 'catatan', 'catatanMgmt', 'bankName', 'bankAccount', 'bankHolder', 'payloadJson', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidString(d.rabNo, 5, 100)
+        && isValidString(d.Cabang, 1, 60)
+        && d.Tahun is int && d.Tahun >= 2020 && d.Tahun <= 2100
+        && d.Bulan is int && d.Bulan >= 0 && d.Bulan <= 12
+        && isValidString(d.tipeRo, 0, 60)
+        && isValidString(d.program, 0, 80)
+        && isValidString(d.paket, 0, 40)
+        && isValidString(d.namaLembaga, 1, 160)
+        && isValidString(d.periodeMulai, 0, 20)
+        && isValidString(d.periodeAkhir, 0, 20)
+        && isValidString(d.dpDate, 0, 20)
+        && d.dpNominal is number && d.dpNominal >= 0 && d.dpNominal <= 100000000000
+        && isValidString(d.pelunasanDate, 0, 20)
+        && d.pelunasanNominal is number && d.pelunasanNominal >= 0 && d.pelunasanNominal <= 100000000000
+        && isValidString(d.rekeningBayar, 0, 180)
+        && isValidString(d.picRo, 0, 120)
+        && d.totalRo is int && d.totalRo >= 0 && d.totalRo <= 100000
+        && d.totalBr is int && d.totalBr >= 0 && d.totalBr <= 100000
+        && d.totalPendapatan is number && d.totalPendapatan >= 0 && d.totalPendapatan <= 100000000000
+        && d.totalAnggaran is number && d.totalAnggaran >= 0 && d.totalAnggaran <= 100000000000
+        && d.estimasiLaba is number
+        && d.marginPct is number
+        && d.status in ['Pending', 'Submit', 'Approved', 'Revision']
+        && isValidString(d.catatan, 0, 500)
+        && isValidString(d.catatanMgmt, 0, 500)
+        && isValidString(d.bankName, 0, 80)
+        && isValidString(d.bankAccount, 0, 60)
+        && isValidString(d.bankHolder, 0, 120)
+        && isValidString(d.payloadJson, 2, 18000)
+        && isValidId(d.ownerId)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidRombonganLpj(d) {
+      return d.keys().hasAll(['id', 'lpjNo', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'picRo', 'totalPendapatan', 'totalBiaya', 'realisasiLaba', 'marginPct', 'rabTotalPendapatan', 'rabTotalAnggaran', 'buktiUrl', 'catatan', 'catatanKeuangan', 'checkedKeuangan', 'lockedBy', 'lockedAt', 'payloadJson', 'ownerId', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'lpjNo', 'rabNo', 'Cabang', 'Tahun', 'Bulan', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'picRo', 'totalPendapatan', 'totalBiaya', 'realisasiLaba', 'marginPct', 'rabTotalPendapatan', 'rabTotalAnggaran', 'buktiUrl', 'catatan', 'catatanKeuangan', 'checkedKeuangan', 'lockedBy', 'lockedAt', 'payloadJson', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidString(d.lpjNo, 5, 100)
+        && isValidString(d.rabNo, 5, 100)
+        && isValidString(d.Cabang, 1, 60)
+        && d.Tahun is int && d.Tahun >= 2020 && d.Tahun <= 2100
+        && d.Bulan is int && d.Bulan >= 0 && d.Bulan <= 12
+        && isValidString(d.namaLembaga, 1, 160)
+        && isValidString(d.periodeMulai, 0, 20)
+        && isValidString(d.periodeAkhir, 0, 20)
+        && isValidString(d.picRo, 0, 120)
+        && d.totalPendapatan is number && d.totalPendapatan >= 0 && d.totalPendapatan <= 100000000000
+        && d.totalBiaya is number && d.totalBiaya >= 0 && d.totalBiaya <= 100000000000
+        && d.realisasiLaba is number
+        && d.marginPct is number
+        && d.rabTotalPendapatan is number && d.rabTotalPendapatan >= 0 && d.rabTotalPendapatan <= 100000000000
+        && d.rabTotalAnggaran is number && d.rabTotalAnggaran >= 0 && d.rabTotalAnggaran <= 100000000000
+        && isValidString(d.buktiUrl, 0, 600)
+        && isValidString(d.catatan, 0, 500)
+        && isValidString(d.catatanKeuangan, 0, 500)
+        && d.checkedKeuangan is bool
+        && isValidString(d.lockedBy, 0, 120)
+        && isValidString(d.lockedAt, 0, 60)
+        && isValidString(d.payloadJson, 2, 18000)
+        && isValidId(d.ownerId)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    // ---------- /userProfiles/{uid} (PII Isolated) ----------
+    match /userProfiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && incoming().roleFinal == 'Administrator' && incoming().statusAkun == 'Aktif')
+          || (incoming().roleFinal == 'Staf Cabang' && incoming().statusAkun == 'Menunggu')
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['namaLengkap', 'nik', 'divisi', 'subDivisi', 'roleFinal', 'cabang', 'statusAkun', 'defaultBankName', 'defaultBankAccount', 'defaultBankHolder', 'digitalSignature', 'updatedAt']))
+          || (request.auth.uid == uid && incoming().diff(existing()).affectedKeys().hasOnly(['namaLengkap', 'nik', 'defaultBankName', 'defaultBankAccount', 'defaultBankHolder', 'digitalSignature', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // ---------- /financeRecords/{recordId} ----------
+    match /financeRecords/{recordId} {
+      allow get: if isValidId(recordId) && canViewFinanceReport() && isBranchMatch(existing().Cabang);
+      allow list: if canViewFinanceReport() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
+
+      allow create: if isAdmin()
+        && isValidId(recordId)
+        && isValidFinanceRecord(incoming())
+        && incoming().recordId == recordId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(recordId)
+        && isValidFinanceRecord(incoming())
+        && incoming().recordId == existing().recordId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['Periode', 'Tahun', 'Bulan', 'Cabang', 'Pendapatan', 'Beban', 'Laba', 'BEP', 'Pajak', 'Catatan', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // ---------- /budgetTargets/{targetId} ----------
+    match /budgetTargets/{targetId} {
+      allow get: if isActiveUser() && isValidId(targetId) && isBranchMatch(existing().Cabang);
+      allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
+
+      allow create: if isAdmin()
+        && isValidId(targetId)
+        && isValidBudgetTarget(incoming())
+        && incoming().recordId == targetId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(targetId)
+        && isValidBudgetTarget(incoming())
+        && incoming().recordId == existing().recordId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['Periode', 'Tahun', 'Bulan', 'Cabang', 'Pos_Anggaran', 'Nominal', 'Pagu', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(targetId);
+    }
+
+    // ---------- /rabProposals/{proposalId} ----------
+    match /rabProposals/{proposalId} {
+      allow get: if isActiveUser() && isValidId(proposalId) && isBranchMatch(existing().Cabang);
+      allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
+
+      allow create: if isActiveUser()
+        && isValidId(proposalId)
+        && isValidRabProposal(incoming())
+        && incoming().id == proposalId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBranchMatch(incoming().Cabang)
+        && (isAdmin() || isManajemen() || incoming().status in ['Pending', 'Submit']);
+
+      allow update: if isActiveUser()
+        && isValidId(proposalId)
+        && isValidRabProposal(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isBranchMatch(existing().Cabang)
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['rabNo', 'Cabang', 'Tahun', 'Bulan', 'Pos_Anggaran', 'docPos', 'isListrikMember', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'itemNote', 'catatan', 'catatanMgmt', 'revisionMeta', 'status', 'bankName', 'bankAccount', 'bankHolder', 'updatedAt']))
+          || (isManajemen()
+              && (isStaffAllowedForPos(myProfile().subDivisi, existing().docPos) || isMgrAllowedForPos(myProfile().subDivisi, existing().docPos))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['catatan', 'catatanMgmt', 'revisionMeta', 'status', 'updatedAt']))
+          || (existing().status != 'Approved' && incoming().Cabang == existing().Cabang && incoming().status in ['Pending', 'Submit'] && incoming().diff(existing()).affectedKeys().hasOnly(['deskripsi', 'qty', 'harga', 'pic', 'vendor', 'itemNote', 'status', 'bankName', 'bankAccount', 'bankHolder', 'isListrikMember', 'Pos_Anggaran', 'revisionMeta', 'updatedAt']))
+        );
+
+      allow delete: if isActiveUser()
+        && isValidId(proposalId)
+        && isBranchMatch(existing().Cabang)
+        && (isAdmin() || isManajemen() || existing().status != 'Approved');
+    }
+
+    // ---------- /lpjSettlements/{settlementId} ----------
+    match /lpjSettlements/{settlementId} {
+      allow get: if isActiveUser() && isValidId(settlementId) && isBranchMatch(existing().Cabang);
+      allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
+
+      allow create: if isActiveUser()
+        && isValidId(settlementId)
+        && isValidLpjSettlement(incoming())
+        && incoming().id == settlementId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBranchMatch(incoming().Cabang)
+        && (isAdmin() || incoming().checkedKeuangan == false);
+
+      allow update: if isActiveUser()
+        && isValidId(settlementId)
+        && isValidLpjSettlement(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().checkedKeuangan == false
+        && isBranchMatch(existing().Cabang)
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'buktiUrl', 'updatedAt']))
+          || (incoming().checkedKeuangan == false && incoming().Cabang == existing().Cabang && incoming().diff(existing()).affectedKeys().hasOnly(['deskripsi', 'qty', 'harga', 'pic', 'vendor', 'buktiUrl', 'isListrikMember', 'Pos_Anggaran', 'updatedAt']))
+        );
+
+      allow delete: if isActiveUser()
+        && isValidId(settlementId)
+        && existing().checkedKeuangan == false
+        && isBranchMatch(existing().Cabang)
+        && (isAdmin() || isManajemen() || existing().ownerId == request.auth.uid);
+    }
+
+    // ---------- /docParafs/{parafId} (Sequential 5-Party Signatures) ----------
+    match /docParafs/{parafId} {
+      allow get: if isActiveUser() && isValidId(parafId) && isBranchMatch(existing().Cabang);
+      allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
+
+      allow create: if isActiveUser()
+        && isValidId(parafId)
+        && isValidDocParaf(incoming())
+        && incoming().parafId == parafId
+        && incoming().updatedAt == request.time
+        && isBranchMatch(incoming().Cabang)
+        && (
+          isAdmin()
+          || (
+            incoming().pic != null
+            && incoming().bot == null
+            && incoming().komersil == null
+            && incoming().dirut == null
+            && (incoming().kacab == null || isKepalaCabang())
+          )
+        );
+
+      allow update: if isActiveUser()
+        && isValidId(parafId)
+        && isValidDocParaf(incoming())
+        && incoming().parafId == existing().parafId
+        && incoming().docNo == existing().docNo
+        && incoming().docPos == existing().docPos
+        && incoming().Cabang == existing().Cabang
+        && incoming().updatedAt == request.time
+        && isBranchMatch(existing().Cabang)
+        && (
+          // Admin escape hatch (still enforces valid timestamp, schema & patented RAB Rombongan Staf Pemeriksa rule)
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pic', 'kacab', 'bot', 'komersil', 'dirut', 'updatedAt'])
+            && (!isRoRabDocNo(existing().docNo) || !('bot' in incoming().diff(existing()).affectedKeys()) || isStafKeuangan()))
+          // Step 1: PIC
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['pic', 'updatedAt'])
+              && (incoming().pic != null || existing().kacab == null))
+          // Step 2: Kepala Cabang (requires pic)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['kacab', 'updatedAt'])
+              && isKepalaCabang()
+              && ((incoming().kacab != null && existing().pic != null) || (incoming().kacab == null && existing().bot == null)))
+          // Step 3: Staf Pemeriksa (requires kacab)
+          // LPJ: khusus Divisi Keuangan (Staf Keuangan Cabang).
+          // RAB Rombongan: PATEN khusus Staf Keuangan Cabang (bukan BOT/Komersial/Manajemen/lainnya).
+          // RAB Reguler: masing-masing pemeriksa anggaran (BUKAN Keuangan).
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['bot', 'updatedAt'])
+              && (
+                (isLpjDocNo(existing().docNo) && isKeuangan())
+                || (isRoRabDocNo(existing().docNo) && isStafKeuangan())
+                || (
+                  !isLpjDocNo(existing().docNo)
+                  && !isRoRabDocNo(existing().docNo)
+                  && isManajemen()
+                  && (
+                    isRabStaffAllowedForPos(myProfile().subDivisi, existing().docPos)
+                    || (existing().docPos == 'ALL' && myProfile().subDivisi in ['GA-BOT', 'Edukasi-BOT', 'Marketing-Komersial'])
+                  )
+                )
+              )
+              && ((incoming().bot != null && existing().kacab != null) || (incoming().bot == null && existing().komersil == null)))
+          // Step 4: Manajer Cabang / Komersial / Keuangan (requires bot)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['komersil', 'updatedAt'])
+              && isManajemen()
+              && (
+                (isLpjDocNo(existing().docNo) && isKeuangan())
+                || (
+                  !isLpjDocNo(existing().docNo)
+                  && (
+                    isMgrAllowedForPos(myProfile().subDivisi, existing().docPos)
+                    || (existing().docPos == 'ALL' && myProfile().subDivisi in ['Manajer BOT', 'Manajer Komersial'])
+                  )
+                )
+              )
+              && ((incoming().komersil != null && existing().bot != null) || (incoming().komersil == null && existing().dirut == null)))
+        );
+
+      allow delete: if isAdmin() && isValidId(parafId);
+    }
+
+    // ---------- /appSettings/{settingId} ----------
+    match /appSettings/{settingId} {
+      allow get: if isActiveUser() && isValidId(settingId) && settingId in ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'];
+      allow list: if isActiveUser() && resource.data.settingId in ['apps', 'broadcasts', 'complianceItems', 'staffAvailability', 'branchBep'];
+      allow create, update: if (isAdmin() || (settingId == 'branchBep' && isKeuangan() && myProfile().cabang == 'Semua Cabang'))
+        && isValidId(settingId)
+        && isValidAppSetting(incoming())
+        && incoming().settingId == settingId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // ---------- /auditLogs/{logId} (Immutable Append-Only) ----------
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin() && resource.data.status in ['Berhasil', 'Peringatan', 'Ditolak'];
+      allow create: if isActiveUser()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------- /notifications/{notifId} (Immutable Append-Only Real-Time Alerts) ----------
+    match /notifications/{notifId} {
+      allow get: if isActiveUser()
+        && isValidId(notifId)
+        && (canAccessAllBranches() || existing().cabang == myProfile().cabang || existing().cabang == 'Semua Cabang');
+      allow list: if isActiveUser()
+        && (canAccessAllBranches() || resource.data.cabang == myProfile().cabang || resource.data.cabang == 'Semua Cabang');
+      allow create: if isActiveUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().id == notifId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isBranchMatch(incoming().cabang);
+      allow update, delete: if false;
+    }
+
+    // ---------- /rombonganRabs/{docId} ----------
+    match /rombonganRabs/{docId} {
+      allow get: if isActiveUser() && isValidId(docId) && isBranchMatch(existing().Cabang);
+      allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
+
+      allow create: if isActiveUser()
+        && isValidId(docId)
+        && isValidRombonganRab(incoming())
+        && incoming().id == docId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBranchMatch(incoming().Cabang)
+        && (isAdmin() || isManajemen() || incoming().status in ['Pending', 'Submit']);
+
+      allow update: if isActiveUser()
+        && isValidId(docId)
+        && isValidRombonganRab(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isBranchMatch(existing().Cabang)
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['rabNo', 'Cabang', 'Tahun', 'Bulan', 'tipeRo', 'program', 'paket', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'dpDate', 'dpNominal', 'pelunasanDate', 'pelunasanNominal', 'rekeningBayar', 'picRo', 'totalRo', 'totalBr', 'totalPendapatan', 'totalAnggaran', 'estimasiLaba', 'marginPct', 'status', 'catatan', 'catatanMgmt', 'bankName', 'bankAccount', 'bankHolder', 'payloadJson', 'updatedAt']))
+          || (isManajemen() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'catatanMgmt', 'updatedAt']))
+          || (existing().status != 'Approved' && incoming().Cabang == existing().Cabang && incoming().status in ['Pending', 'Submit'] && incoming().diff(existing()).affectedKeys().hasOnly(['Tahun', 'Bulan', 'tipeRo', 'program', 'paket', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'dpDate', 'dpNominal', 'pelunasanDate', 'pelunasanNominal', 'rekeningBayar', 'picRo', 'totalRo', 'totalBr', 'totalPendapatan', 'totalAnggaran', 'estimasiLaba', 'marginPct', 'status', 'catatan', 'bankName', 'bankAccount', 'bankHolder', 'payloadJson', 'updatedAt']))
+        );
+
+      allow delete: if isActiveUser()
+        && isValidId(docId)
+        && isBranchMatch(existing().Cabang)
+        && (isAdmin() || existing().status != 'Approved');
+    }
+
+    // ---------- /rombonganLpjs/{docId} ----------
+    match /rombonganLpjs/{docId} {
+      allow get: if isActiveUser() && isValidId(docId) && isBranchMatch(existing().Cabang);
+      allow list: if isActiveUser() && (canAccessAllBranches() || resource.data.Cabang == myProfile().cabang);
+
+      allow create: if isActiveUser()
+        && isValidId(docId)
+        && isValidRombonganLpj(incoming())
+        && incoming().id == docId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBranchMatch(incoming().Cabang)
+        && (isAdmin() || incoming().checkedKeuangan == false);
+
+      allow update: if isActiveUser()
+        && isValidId(docId)
+        && isValidRombonganLpj(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().checkedKeuangan == false
+        && isBranchMatch(existing().Cabang)
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'picRo', 'totalPendapatan', 'totalBiaya', 'realisasiLaba', 'marginPct', 'buktiUrl', 'catatan', 'payloadJson', 'updatedAt']))
+          || (isKeuangan() && incoming().diff(existing()).affectedKeys().hasOnly(['checkedKeuangan', 'catatanKeuangan', 'lockedBy', 'lockedAt', 'updatedAt']))
+          || (incoming().checkedKeuangan == false && incoming().Cabang == existing().Cabang && incoming().diff(existing()).affectedKeys().hasOnly(['Tahun', 'Bulan', 'namaLembaga', 'periodeMulai', 'periodeAkhir', 'picRo', 'totalPendapatan', 'totalBiaya', 'realisasiLaba', 'marginPct', 'buktiUrl', 'catatan', 'payloadJson', 'updatedAt']))
+        );
+
+      allow delete: if isActiveUser()
+        && isValidId(docId)
+        && existing().checkedKeuangan == false
+        && isBranchMatch(existing().Cabang)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+  }
+}

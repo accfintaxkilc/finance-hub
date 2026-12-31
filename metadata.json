@@ -1,0 +1,6 @@
+{
+  "name": "KILC Finance Hub",
+  "description": "Portal Terpadu Akuntansi, Keuangan & Pajak KILC untuk 9 cabang dengan Resume Laporan Keuangan, Laporan Anggaran, dan Panel Administrator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
