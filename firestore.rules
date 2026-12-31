@@ -75,7 +75,7 @@ service cloud.firestore {
     }
 
     function isFinanceManajemen() {
-      return isKeuangan() && (myProfile().roleFinal == 'Manajemen' || myProfile().subDivisi == 'Manajer Keuangan');
+      return isKeuangan() && (myProfile().roleFinal == 'Manajemen' || ('subDivisi' in myProfile() && myProfile().subDivisi == 'Manajer Keuangan'));
     }
 
     function isRabApproverManajemen() {
@@ -90,7 +90,7 @@ service cloud.firestore {
       return isAdmin()
         || isKeuangan()
         || isKepalaCabang()
-        || (hasProfile() && myProfile().statusAkun == 'Aktif' && myProfile().subDivisi in ['Manajer BOT', 'Manajer Komersial', 'Manajer Keuangan']);
+        || (hasProfile() && myProfile().statusAkun == 'Aktif' && 'subDivisi' in myProfile() && myProfile().subDivisi in ['Manajer BOT', 'Manajer Komersial', 'Manajer Keuangan']);
     }
 
     function isBranchMatch(cabang) {
@@ -125,7 +125,7 @@ service cloud.firestore {
     }
 
     function isStafKeuangan() {
-      return isKeuangan() && myProfile().roleFinal != 'Manajemen' && myProfile().subDivisi != 'Manajer Keuangan';
+      return isKeuangan() && myProfile().roleFinal != 'Manajemen' && (!('subDivisi' in myProfile()) || myProfile().subDivisi != 'Manajer Keuangan');
     }
 
     // ---------- Validation Blueprints ----------
@@ -505,6 +505,7 @@ service cloud.firestore {
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['rabNo', 'Cabang', 'Tahun', 'Bulan', 'Pos_Anggaran', 'docPos', 'isListrikMember', 'deskripsi', 'qty', 'harga', 'pic', 'vendor', 'itemNote', 'catatan', 'catatanMgmt', 'revisionMeta', 'status', 'bankName', 'bankAccount', 'bankHolder', 'updatedAt']))
           || (isRabApproverManajemen()
+              && 'subDivisi' in myProfile()
               && (isStaffAllowedForPos(myProfile().subDivisi, existing().docPos) || isMgrAllowedForPos(myProfile().subDivisi, existing().docPos))
               && incoming().diff(existing()).affectedKeys().hasOnly(['catatan', 'catatanMgmt', 'revisionMeta', 'status', 'updatedAt']))
           || (existing().status != 'Approved' && incoming().Cabang == existing().Cabang && incoming().status in ['Pending', 'Submit'] && incoming().diff(existing()).affectedKeys().hasOnly(['deskripsi', 'qty', 'harga', 'pic', 'vendor', 'itemNote', 'status', 'bankName', 'bankAccount', 'bankHolder', 'isListrikMember', 'Pos_Anggaran', 'revisionMeta', 'updatedAt']))
@@ -608,6 +609,7 @@ service cloud.firestore {
                   !isLpjDocNo(existing().docNo)
                   && !isRoRabDocNo(existing().docNo)
                   && isManajemen()
+                  && 'subDivisi' in myProfile()
                   && (
                     isRabStaffAllowedForPos(myProfile().subDivisi, existing().docPos)
                     || (existing().docPos == 'ALL' && myProfile().subDivisi in ['GA-BOT', 'Edukasi-BOT', 'Marketing-Komersial'])
@@ -622,6 +624,7 @@ service cloud.firestore {
                 (isLpjDocNo(existing().docNo) && isKeuangan())
                 || (
                   !isLpjDocNo(existing().docNo)
+                  && 'subDivisi' in myProfile()
                   && (
                     isMgrAllowedForPos(myProfile().subDivisi, existing().docPos)
                     || (existing().docPos == 'ALL' && myProfile().subDivisi in ['Manajer BOT', 'Manajer Komersial'])

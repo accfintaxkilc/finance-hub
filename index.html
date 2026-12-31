@@ -5603,14 +5603,15 @@
       }
     }
 
-    function formatCloudSaveError(err, fallbackMsg) {
+    function formatCloudSaveError(err, fallbackMsg, permHint) {
       const raw = err instanceof Error ? err.message : String(err || "");
       try {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.error) {
           const op = parsed.operationType ? ` [${parsed.operationType}]` : "";
           if (/permission|insufficient/i.test(parsed.error)) {
-            return `${fallbackMsg} Izin ditolak${op}. Pastikan Divisi Keuangan (Role Manajemen / Administrator) & email sudah terverifikasi.`;
+            const hint = permHint || "Pastikan Divisi Keuangan (Role Manajemen / Administrator) & email sudah terverifikasi.";
+            return `${fallbackMsg} Izin ditolak${op}. ${hint}`;
           }
           return `${fallbackMsg}${op}: ${parsed.error}`;
         }
@@ -9795,13 +9796,33 @@
       sisaWrap.title = `Pagu ${docPos}: ${fmtRp(pagu)} • Terinput lain: ${fmtRp(otherEntered)} • Draft ini: ${fmtRp(draftEntered)}`;
     }
 
-    function persistProposalChange(record, mode = "upsert") {
+    async function persistProposalChange(record, mode = "upsert", opts = {}) {
+      const rethrow = Boolean(opts && opts.rethrow);
+      if (isCloudLive()) {
+        try {
+          if (mode === "delete") {
+            await window.KILC_CLOUD.deleteProposal(record.id);
+            state.proposals = state.proposals.filter(p => p.id !== record.id);
+          } else {
+            await window.KILC_CLOUD.upsertProposal(record);
+            const idx = state.proposals.findIndex(p => p.id === record.id);
+            if (idx > -1) state.proposals[idx] = record; else state.proposals.push(record);
+          }
+          return true;
+        } catch (err) {
+          console.error("persistProposalChange error:", err);
+          if (rethrow) throw err;
+          showToast(
+            formatCloudSaveError(err, "Gagal menyinkronkan RAB ke Firebase.", "Pastikan akun aktif, email terverifikasi, dan cabang sesuai kewenangan."),
+            "error"
+          );
+          updateBudgetSubBadges();
+          renderProposalView();
+          return false;
+        }
+      }
       if (mode === "delete") {
         state.proposals = state.proposals.filter(p => p.id !== record.id);
-        if (isCloudLive()) {
-          window.KILC_CLOUD.deleteProposal(record.id).catch(() => {});
-          return;
-        }
         if (IS_DEMO_MODE) {
           DEMO_PROPOSALS = DEMO_PROPOSALS.filter(p => p.id !== record.id);
           saveDemoProposals(DEMO_PROPOSALS);
@@ -9809,10 +9830,6 @@
       } else {
         const idx = state.proposals.findIndex(p => p.id === record.id);
         if (idx > -1) state.proposals[idx] = record; else state.proposals.push(record);
-        if (isCloudLive()) {
-          window.KILC_CLOUD.upsertProposal(record).catch(() => {});
-          return;
-        }
         if (IS_DEMO_MODE) {
           const dIdx = DEMO_PROPOSALS.findIndex(p => p.id === record.id);
           if (dIdx > -1) DEMO_PROPOSALS[dIdx] = record; else DEMO_PROPOSALS.push(record);
@@ -9825,9 +9842,10 @@
           body: JSON.stringify({ action: mode === "delete" ? "deleteProposal" : "upsertProposal", nik: state.user.nik, sessionKey: state.user.sessionKey, record })
         }).catch(() => {});
       }
+      return true;
     }
 
-    function saveProposalDoc(e) {
+    async function saveProposalDoc(e) {
       e.preventDefault();
       if (!rabDraftRows.length) return showToast("Tambahkan minimal 1 item RAB.", "error");
       const invalidRow = rabDraftRows.find(r => !r.locked && (!String(r.deskripsi || "").trim() || !String(r.vendor || "").trim() || Number(r.harga || 0) <= 0));
@@ -9850,11 +9868,11 @@
 
       const allowedPos = getAllowedBudgetPos();
       const keptIds = new Set(rabDraftRows.map(r => r.id).filter(Boolean));
-      if (editDocNo) {
-        const removed = state.proposals.filter(p => p.rabNo === editDocNo && !keptIds.has(p.id) && p.status !== "Approved" && allowedPos.includes(p.Pos_Anggaran));
-        removed.forEach(rem => persistProposalChange(rem, "delete"));
-      }
+      const removedList = editDocNo
+        ? state.proposals.filter(p => p.rabNo === editDocNo && !keptIds.has(p.id) && p.status !== "Approved" && allowedPos.includes(p.Pos_Anggaran))
+        : [];
 
+      const recordsToUpsert = [];
       rabDraftRows.forEach((row, idx) => {
         if (row.locked) {
           const existingIdx = state.proposals.findIndex(p => p.id === row.id);
@@ -9904,7 +9922,7 @@
           };
         }
 
-        const record = {
+        recordsToUpsert.push({
           id: row.id || `RAB-${Tahun}${String(Bulan + 1).padStart(2, "0")}-${String(Date.now() + idx).slice(-5)}-${String(idx).padStart(3, "0")}`,
           rabNo,
           docPos,
@@ -9928,9 +9946,28 @@
           createdBy: row.createdBy || state.user.nik,
           updatedAt: nowStamp,
           sortOrder: idx
-        };
-        persistProposalChange(record, "upsert");
+        });
       });
+
+      const submitBtn = e.target?.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        for (const rem of removedList) {
+          await persistProposalChange(rem, "delete", { rethrow: true });
+        }
+        for (const record of recordsToUpsert) {
+          await persistProposalChange(record, "upsert", { rethrow: true });
+        }
+      } catch (err) {
+        console.error("saveProposalDoc error:", err);
+        showToast(
+          formatCloudSaveError(err, "Gagal menyimpan dokumen RAB ke Firebase.", "Pastikan akun aktif, email terverifikasi, dan cabang sesuai kewenangan."),
+          "error"
+        );
+        return;
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
 
       if (isMgmt && mgmtStatus === "Approved") {
         autoSignRabDoc(rabNo, docPos, "approve", true);
@@ -9938,6 +9975,9 @@
         autoSignRabDoc(rabNo, docPos, "submit", true);
       }
 
+      state.bgtYear = Tahun;
+      if (state.bgtPeriodMode === "bulanan") state.bgtMonth = Bulan;
+      syncBudgetPeriodControls();
       closeModal("rabProposalModal");
       updateBudgetSubBadges();
       renderProposalView();
@@ -10829,14 +10869,34 @@
       }
     }
 
-    function persistSettlementChange(record, mode = "upsert") {
+    async function persistSettlementChange(record, mode = "upsert", opts = {}) {
+      const rethrow = Boolean(opts && opts.rethrow);
+      if (isCloudLive()) {
+        try {
+          if (mode === "delete") {
+            await window.KILC_CLOUD.deleteSettlement(record.id);
+            state.settlements = state.settlements.filter(s => s.id !== record.id);
+          } else {
+            await window.KILC_CLOUD.upsertSettlement(record);
+            const idx = state.settlements.findIndex(s => s.id === record.id);
+            if (idx > -1) state.settlements[idx] = record; else state.settlements.push(record);
+          }
+          syncBudgetUsedFromSettlements();
+          return true;
+        } catch (err) {
+          console.error("persistSettlementChange error:", err);
+          if (rethrow) throw err;
+          showToast(
+            formatCloudSaveError(err, "Gagal menyinkronkan LPJ ke Firebase.", "Pastikan akun aktif, email terverifikasi, dan cabang sesuai kewenangan."),
+            "error"
+          );
+          updateBudgetSubBadges();
+          renderSettlementView();
+          return false;
+        }
+      }
       if (mode === "delete") {
         state.settlements = state.settlements.filter(s => s.id !== record.id);
-        if (isCloudLive()) {
-          window.KILC_CLOUD.deleteSettlement(record.id).catch(() => {});
-          syncBudgetUsedFromSettlements();
-          return;
-        }
         if (IS_DEMO_MODE) {
           DEMO_SETTLEMENTS = DEMO_SETTLEMENTS.filter(s => s.id !== record.id);
           saveDemoSettlements(DEMO_SETTLEMENTS);
@@ -10844,11 +10904,6 @@
       } else {
         const idx = state.settlements.findIndex(s => s.id === record.id);
         if (idx > -1) state.settlements[idx] = record; else state.settlements.push(record);
-        if (isCloudLive()) {
-          window.KILC_CLOUD.upsertSettlement(record).catch(() => {});
-          syncBudgetUsedFromSettlements();
-          return;
-        }
         if (IS_DEMO_MODE) {
           const dIdx = DEMO_SETTLEMENTS.findIndex(s => s.id === record.id);
           if (dIdx > -1) DEMO_SETTLEMENTS[dIdx] = record; else DEMO_SETTLEMENTS.push(record);
@@ -10862,9 +10917,10 @@
           body: JSON.stringify({ action: mode === "delete" ? "deleteSettlement" : "upsertSettlement", nik: state.user.nik, sessionKey: state.user.sessionKey, record })
         }).catch(() => {});
       }
+      return true;
     }
 
-    function saveSettlementDoc(e) {
+    async function saveSettlementDoc(e) {
       e.preventDefault();
       if (!lpjDraftRows.length) return showToast("Tambahkan minimal 1 item LPJ.", "error");
       for (const r of lpjDraftRows) {
@@ -10891,11 +10947,11 @@
 
       const allowedPos = getAllowedBudgetPos();
       const keptIds = new Set(lpjDraftRows.map(r => r.id).filter(Boolean));
-      if (editDocNo) {
-        const removed = state.settlements.filter(s => s.lpjNo === editDocNo && !keptIds.has(s.id) && !s.cek && allowedPos.includes(s.Pos_Anggaran));
-        removed.forEach(rem => persistSettlementChange(rem, "delete"));
-      }
+      const removedList = editDocNo
+        ? state.settlements.filter(s => s.lpjNo === editDocNo && !keptIds.has(s.id) && !s.cek && allowedPos.includes(s.Pos_Anggaran))
+        : [];
 
+      const recordsToUpsert = [];
       lpjDraftRows.forEach((row, idx) => {
         if (row.cek || row.scopeLocked) {
           const existingIdx = state.settlements.findIndex(s => s.id === row.id);
@@ -10903,7 +10959,7 @@
           return;
         }
         const eff = getEffectiveItemPos(docPos, row.deskripsi, row.isListrikMember);
-        const record = {
+        recordsToUpsert.push({
           id: row.id || `LPJ-${Tahun}${String(Bulan + 1).padStart(2, "0")}-${String(Date.now() + idx).slice(-5)}-${String(idx).padStart(3, "0")}`,
           lpjNo,
           rabNo,
@@ -10928,11 +10984,33 @@
           createdBy: row.createdBy || state.user.nik,
           updatedAt: nowStamp,
           sortOrder: idx
-        };
-        persistSettlementChange(record, "upsert");
+        });
       });
 
+      const submitBtn = e.target?.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        for (const rem of removedList) {
+          await persistSettlementChange(rem, "delete", { rethrow: true });
+        }
+        for (const record of recordsToUpsert) {
+          await persistSettlementChange(record, "upsert", { rethrow: true });
+        }
+      } catch (err) {
+        console.error("saveSettlementDoc error:", err);
+        showToast(
+          formatCloudSaveError(err, "Gagal menyimpan dokumen LPJ ke Firebase.", "Pastikan akun aktif, email terverifikasi, dan cabang sesuai kewenangan."),
+          "error"
+        );
+        return;
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+
       const overCheck = getLpjOverBudgetInfo(rabNo);
+      state.bgtYear = Tahun;
+      if (state.bgtPeriodMode === "bulanan") state.bgtMonth = Bulan;
+      syncBudgetPeriodControls();
       closeModal("rabSettlementModal");
       updateBudgetSubBadges();
       renderSettlementView();

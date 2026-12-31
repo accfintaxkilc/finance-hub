@@ -506,9 +506,9 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
     handleFirestoreError(error, OperationType.LIST, 'budgetTargets');
   }
 
-  // 3. rabProposals
+  // 3. rabProposals (bounded limit 1000 agar dokumen periode akhir tahun tidak terpotong)
   try {
-    const qRab = query(collection(db, 'rabProposals'), ...branchScope());
+    const qRab = query(collection(db, 'rabProposals'), ...branchScope(undefined, 1000));
     activeUnsubs.push(
       onSnapshot(
         qRab,
@@ -523,9 +523,9 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
     handleFirestoreError(error, OperationType.LIST, 'rabProposals');
   }
 
-  // 4. lpjSettlements
+  // 4. lpjSettlements (bounded limit 1000)
   try {
-    const qLpj = query(collection(db, 'lpjSettlements'), ...branchScope());
+    const qLpj = query(collection(db, 'lpjSettlements'), ...branchScope(undefined, 1000));
     activeUnsubs.push(
       onSnapshot(
         qLpj,
@@ -540,9 +540,9 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
     handleFirestoreError(error, OperationType.LIST, 'lpjSettlements');
   }
 
-  // 5. docParafs
+  // 5. docParafs (bounded limit 500)
   try {
-    const qParaf = query(collection(db, 'docParafs'), ...branchScope());
+    const qParaf = query(collection(db, 'docParafs'), ...branchScope(undefined, 500));
     activeUnsubs.push(
       onSnapshot(
         qParaf,
@@ -626,7 +626,7 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
 
   // 8. rombonganRabs
   try {
-    const qRoRab = query(collection(db, 'rombonganRabs'), ...branchScope());
+    const qRoRab = query(collection(db, 'rombonganRabs'), ...branchScope(undefined, 500));
     activeUnsubs.push(
       onSnapshot(
         qRoRab,
@@ -643,7 +643,7 @@ function startRealtimeSync(profile: UserProfileRecord, callbacks: SyncCallbacks)
 
   // 9. rombonganLpjs
   try {
-    const qRoLpj = query(collection(db, 'rombonganLpjs'), ...branchScope());
+    const qRoLpj = query(collection(db, 'rombonganLpjs'), ...branchScope(undefined, 500));
     activeUnsubs.push(
       onSnapshot(
         qRoLpj,
@@ -932,18 +932,25 @@ function buildProposalPayload(raw: Record<string, unknown>, id: string, ownerId:
 
 async function upsertProposal(raw: Record<string, unknown>): Promise<void> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const id = sanitizeId(String(raw.id || ''), 'rab');
   const path = `rabProposals/${id}`;
+  const ref = doc(db, 'rabProposals', id);
+  let snap;
   try {
-    const ref = doc(db, 'rabProposals', id);
-    const snap = await getDocFresh(ref);
-    const revMetaRaw = typeof raw.revisionMeta === 'string'
-      ? raw.revisionMeta
-      : (raw.revisionMeta && typeof raw.revisionMeta === 'object' ? JSON.stringify(raw.revisionMeta) : '');
-    const mgmtNote = clip(raw.catatanMgmt !== undefined ? raw.catatanMgmt : raw.catatan, 500);
-    if (snap.exists()) {
-      const existing = snap.data();
+    snap = await getDocFresh(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+  const revMetaRaw = typeof raw.revisionMeta === 'string'
+    ? raw.revisionMeta
+    : (raw.revisionMeta && typeof raw.revisionMeta === 'object' ? JSON.stringify(raw.revisionMeta) : '');
+  const mgmtNote = clip(raw.catatanMgmt !== undefined ? raw.catatanMgmt : raw.catatan, 500);
+  const existing = snap.exists() ? snap.data() : null;
+  try {
+    if (existing) {
       const role = currentProfile.roleFinal;
       if (role === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email)) {
         const full = buildProposalPayload(raw, id, String(existing.ownerId || uid));
@@ -984,12 +991,14 @@ async function upsertProposal(raw: Record<string, unknown>): Promise<void> {
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, existing ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
 async function deleteProposal(idRaw: string): Promise<void> {
-  if (!auth.currentUser || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!auth.currentUser || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const id = sanitizeId(idRaw, 'rab');
   try {
     await deleteDoc(doc(db, 'rabProposals', id));
@@ -1025,14 +1034,21 @@ function buildSettlementPayload(raw: Record<string, unknown>, id: string, ownerI
 
 async function upsertSettlement(raw: Record<string, unknown>): Promise<void> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const id = sanitizeId(String(raw.id || ''), 'lpj');
   const path = `lpjSettlements/${id}`;
+  const ref = doc(db, 'lpjSettlements', id);
+  let snap;
   try {
-    const ref = doc(db, 'lpjSettlements', id);
-    const snap = await getDocFresh(ref);
-    if (snap.exists()) {
-      const existing = snap.data();
+    snap = await getDocFresh(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+  const existing = snap.exists() ? snap.data() : null;
+  try {
+    if (existing) {
       if (existing.checkedKeuangan === true) return; // permanent lock
       const isAdm = currentProfile.roleFinal === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email);
       const isFinMgr = isFinanceManajemenProfile(currentProfile);
@@ -1090,12 +1106,14 @@ async function upsertSettlement(raw: Record<string, unknown>): Promise<void> {
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, existing ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
 async function deleteSettlement(idRaw: string): Promise<void> {
-  if (!auth.currentUser || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!auth.currentUser || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const id = sanitizeId(idRaw, 'lpj');
   try {
     await deleteDoc(doc(db, 'lpjSettlements', id));
@@ -1115,10 +1133,16 @@ async function upsertDocParaf(
   const parafId = sanitizeId(docNo, 'paraf');
   const normPos = docPos === 'ALL' ? 'ALL' : safePos(docPos);
   const path = `docParafs/${parafId}`;
+  const ref = doc(db, 'docParafs', parafId);
+  let snap;
   try {
-    const ref = doc(db, 'docParafs', parafId);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
+    snap = await getDocFresh(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+  const existsOnServer = snap.exists();
+  try {
+    if (existsOnServer) {
       await updateDoc(ref, {
         [slotKey]: entry ? cleanSigEntry(entry) : null,
         updatedAt: serverTimestamp(),
@@ -1140,7 +1164,7 @@ async function upsertDocParaf(
       await setDoc(ref, base);
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, existsOnServer ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -1260,14 +1284,21 @@ function buildRombonganRabPayload(raw: Record<string, unknown>, id: string, owne
 
 async function upsertRombonganRab(raw: Record<string, unknown>): Promise<void> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const id = sanitizeId(String(raw.id || ''), 'rorab');
   const path = `rombonganRabs/${id}`;
+  const ref = doc(db, 'rombonganRabs', id);
+  let snap;
   try {
-    const ref = doc(db, 'rombonganRabs', id);
-    const snap = await getDocFresh(ref);
-    if (snap.exists()) {
-      const existing = snap.data();
+    snap = await getDocFresh(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+  const existing = snap.exists() ? snap.data() : null;
+  try {
+    if (existing) {
       const role = currentProfile.roleFinal;
       if (role === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email)) {
         const full = buildRombonganRabPayload(raw, id, String(existing.ownerId || uid));
@@ -1293,7 +1324,7 @@ async function upsertRombonganRab(raw: Record<string, unknown>): Promise<void> {
       await setDoc(ref, { ...payload, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, existing ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -1338,14 +1369,21 @@ function buildRombonganLpjPayload(raw: Record<string, unknown>, id: string, owne
 
 async function upsertRombonganLpj(raw: Record<string, unknown>): Promise<void> {
   const uid = auth.currentUser?.uid;
-  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') return;
+  if (!uid || !currentProfile || currentProfile.statusAkun !== 'Aktif') {
+    throw new Error('Sesi akun Cloud belum aktif. Silakan masuk ulang.');
+  }
   const id = sanitizeId(String(raw.id || ''), 'rolpj');
   const path = `rombonganLpjs/${id}`;
+  const ref = doc(db, 'rombonganLpjs', id);
+  let snap;
   try {
-    const ref = doc(db, 'rombonganLpjs', id);
-    const snap = await getDocFresh(ref);
-    if (snap.exists()) {
-      const existing = snap.data();
+    snap = await getDocFresh(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+  const existing = snap.exists() ? snap.data() : null;
+  try {
+    if (existing) {
       if (existing.checkedKeuangan === true) return;
       const isAdm = currentProfile.roleFinal === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email);
       const isFinMgr = isFinanceManajemenProfile(currentProfile);
@@ -1396,12 +1434,12 @@ async function upsertRombonganLpj(raw: Record<string, unknown>): Promise<void> {
         });
       }
     } else {
-      const isAdm = currentProfile.roleFinal === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email);
+      const isAdm = currentProfile.roleFinal === 'Administrator' || isBootstrappedAdminEmail(currentProfile.email) || isFinanceManajemenProfile(currentProfile);
       const payload = buildRombonganLpjPayload({ ...raw, checkedKeuangan: isAdm ? Boolean(raw.checkedKeuangan) : false }, id, uid);
       await setDoc(ref, { ...payload, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, existing ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
